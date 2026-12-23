@@ -120,6 +120,20 @@
 
 ## Key use cases (internal/application/usecases)
 
-None yet: the application layer, the persistence, the REST surface and the event encoding come after the domain. The
-use case that records an inspection will check, before `Submit`, that the type requires a check, that the unit is not in
-use, charging or out of service and that the submitted template version is the one the type pins (ADR 0003).
+`usecases.Service` (ADR 0007), plain inputs and views out, one unit of work per command, the aggregate's events handed
+to the outbox port (`ports.EventSink`) after the save:
+
+- **Types:** `DefineType` (`ErrTypeAlreadyDefined`, `ErrUnknownTemplate` for a pinned checklist version that is not
+  published), `RedefineType` (takes the version the caller read; `ErrConcurrentUpdate`, `ErrTypeHasUnits`, `ErrNoChange`),
+  `GetType`, `ListTypes`.
+- **Units:** `RegisterUnit` (site policy decides AVAILABLE or AWAITING_INSPECTION; `ErrTypeNotFound`,
+  `ErrUnitAlreadyRegistered`), `TakeUnitOutOfService` (a unit in use is `ErrUnitInUse` until the sessions exist),
+  `ReturnUnitToService`, `StartCharging`, `EndCharging`, `GetUnit` (with `InspectionValidUntil`), `ListUnits`.
+- **Checklists:** `PublishTemplate` (a repeat is not an error: `Created` false), `GetTemplate`, `GetLatestTemplate`.
+- **Inspections:** `SubmitInspection` checks, in order, the type requires a check, the unit is not out of service, in use
+  or charging, the version answered is the one the type pins; then `Submit`; then in one unit of work stores the
+  inspection, applies the result to the unit (`RecordPass` or `RecordFail`) and appends `PreUseInspectionRecorded` and
+  the unit's `AvailabilityChanged` when the status changed. A FAIL takes the unit out of service whatever the policy says.
+  `GetInspection`, `ListInspections` (a unit's, newest first).
+- **Refusals** are typed errors with a stable slug and a replay class: `usecases.Describe`, `usecases.Problems`.
+- **Not here yet:** sign-on and sign-off, the site policy use cases, the licence copy use cases, the defect report.

@@ -14,7 +14,16 @@
 | `internal/domain/equipment` (Type) | A aggregate | `TestPropTypeAgainstAModel` | a pool of labelled definitions (same meaning, other meaning, invalid) and the version | invalid definitions, a changed code, a changed class while units exist, an unchanged definition | `TestPropTypeModelCoverage`: invalid, has-units, no-change and changed were all reached |
 | `internal/domain/inspection` (Evaluate) | A pure decision function | `TestPropEvaluateAgainstAReference` | a reference written from the rules: it classifies each answer once, finds the first offender of each kind of mistake and picks the first applicable refusal in the documented order | every kind of mistake, alone and together; answers that are not codes, unknown keys (including the empty one), N/A where not allowed, a required item with no answer | `TestPropEvaluateModelCoverage`: PASS, FAIL, advisory, several failed items and each of the four refusals were reached (up to five rounds, since a rare kind can miss one) |
 | `internal/domain/inspection` (Fresh) | A pure decision function | `TestPropFreshAgainstIntegerArithmetic` | a reference in integer nanoseconds with the window 1..24 | hours outside 1..24, `now` within two nanoseconds of the limit | the generator draws near-the-limit instants on purpose |
+| `internal/application/usecases` | A application service | `TestPropServiceAgainstAReferenceModel` | plain values written from the design: types by code with a variant and a version, units by site and code with status, version, pass and out-of-service reason, the published checklist versions, each site's gate and window, the clock, and the events and the slug each command must give; the order of refusals is the design's table written again as data | every command from every state: a type defined twice, redefined with a stale version, with units, unchanged or pinning an unpublished checklist; a unit registered for a missing type or twice; an invalid reason; a unit taken out of service twice or while in use; an inspection of a unit that is out of service, in use or charging, of a type with no check, against a stale version, with each kind of bad answers or no associate; a gap in the checklist versions | `TestPropServiceModelCoverage`: every command ran accepted and refused, each refusal the design names was reached, gate and session stand-ins ran (up to six rounds, since a rare refusal can miss one) |
 | `internal/domain/shared` | B value objects | `TestPropCodeParsersAgreeWithTheirRegexp`, `TestPropOpaqueTokensAreTrimmedAndBounded`, `TestPropIDsAgreeWithTheUUIDv7Regexp` | a regexp or a naive oracle per parser | inputs drawn from an alphabet of near misses | the generators draw accepted and refused inputs |
+
+The use case model checks, after every command, that every type, unit and inspection count the service reports is the
+model's (status, version, pass and the instant it stops covering a sign-on, out-of-service reason, the list of types and
+the list of units of each site), and that the inspection a command returned says the right result and, only on a pass,
+the right end of its window. `TestAFailingStoreFailsTheCommandWholeAtEveryStep` is its companion: it fails the first,
+second, third port call of every use case and checks that the command answered the store's error, appended nothing and
+could run again from the same state. The repository contract suite (`internal/testing/repocontract`) is the property
+list of every adapter of a port.
 
 The unit model test also checks, after every command, that `Restore(Snapshot(unit))` equals the unit and that
 `out_of_service` is present exactly while the unit is out of service. Its table holds the sign-on, sign-off,
@@ -42,6 +51,7 @@ for one key are not a case the producer can send.
 | `FuzzRestoreStanding` | `internal/domain/licence` | a stored licence copy | never panics; an accepted snapshot restores to itself |
 | `FuzzRestoreSession` | `internal/domain/session` | a stored session | never panics; an accepted snapshot restores to itself and an ended one ended at or after its start |
 | `FuzzSignOnInputs` | `internal/domain/session` | an associate, a station and a session id | never panics; a success is an active session of a valid associate that puts the unit in use and restores from its own snapshot; a refusal changes nothing |
+| `FuzzDecode` | `internal/application/paging` | a cursor token and a part count | never panics; an accepted token has exactly that many parts and encodes back to itself |
 | `FuzzDefineType` | `internal/domain/equipment` | the free-form fields of a type definition | never panics; an accepted type keeps its invariants and restores from its own snapshot |
 | `FuzzRestoreUnit` | `internal/domain/equipment` | a stored unit | never panics; an accepted snapshot restores to itself |
 
@@ -58,11 +68,14 @@ for one key are not a case the producer can send.
 | `TestPropEvaluateIsIndependentOfMapOrder` | `internal/domain/inspection` | the same answers give the same outcome and the same error on every evaluation |
 | `TestPropFreshIsMonotoneInNowAndInHours`, `TestPropFreshAgreesWithValidUntil` | `internal/domain/inspection` | fresh at a later instant implies fresh at an earlier one; a longer window never turns fresh into stale; `Fresh` is `now < ValidUntil` |
 
+| `TestPropEncodeDecodeRoundTrips`, `TestPropTrimAgainstSlicing` | `internal/application/paging` | any parts a cursor can carry come back unchanged, and a token of n parts is refused as a token of another count; a page is cut to the limit and says whether there was more |
+
 ## Not covered, and why
 
-- The use cases do not exist yet; each gets its own model test with its package. The inspection has no state
-  machine: it is a record with no command, so its tests are the decision functions above, the snapshot round trip and
-  the immutability tests.
+- The inspection has no state machine of its own: it is a record with no command, so its tests are the decision
+  functions above, the snapshot round trip and the immutability tests.
+- The use cases for sessions, the site policy and the licence copy do not exist yet; each gets its own model test with
+  its change (the use case model below covers types, units, checklists and inspections).
 - `session.SignOn` returns the error of the unit's own `SignOn` if it ever refused after the decision allowed the
   sign-on; the decision guarantees it cannot, so that one statement is not reached by any test.
 
