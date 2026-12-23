@@ -1,9 +1,13 @@
 # CLAUDE.md — equipment-management
 
 `equipment-management` is a bounded context of the `warehouse-systems` fleet (GitHub org `IQVO`, Go module
-github.com/IQVO/equipment-management, scaffolded from warehouse-harness-template). FILL IN: its strategic
-classification (Core / Supporting / Generic) and tier, the one question it answers, what it explicitly does
-NOT own, its richest aggregate (package `equipment`) and the binaries it ships under cmd/.
+github.com/claudioed/equipment-management, scaffolded from warehouse-harness-template). It is a Supporting
+subdomain at the WMS tier and answers one question: which operator-handled equipment (powered trucks, mobile
+aids, devices) exists, is each unit fit to use, and who is using it. It does NOT own the capability vocabulary
+(process-path-management), who holds a licence (workforce-scheduling), whether a station may lease a task
+(fulfillment-execution), robots (amr-fleet-control) or the automated equipment of the warehouse control layer.
+Richest aggregate: `Unit` (package `equipment`). Binaries: the API (cmd/api) now, a read-only MCP server last
+(ADR 0001).
 
 ## Hard rules (each one cost an incident or is fitness-tested)
 
@@ -19,13 +23,15 @@ NOT own, its richest aggregate (package `equipment`) and the binaries it ships u
    (`.claude/rules/fleet/agent-authority.md`).
 4. **No outbound calls to sibling contexts without an ADR.** Cross-context data arrives as events kept in
    local copies (`.claude/rules/fleet/context-boundaries.md`).
-5. **An ADR comes first** for a new cross-context contract or any auth. FILL IN: the hard rules that are
-   true for THIS repo once its domain exists (each verified in code, an ADR or a fitness test); delete a
-   rule above that stops being true.
+5. **An ADR comes first** for a new cross-context contract or any auth. Repo-specific rules (ADR 0001, ADR 0002):
+   associates are opaque ids, no names, contact data, free text or photos, reasons are codes; every type
+   grants `equip:<type code>` and no other type's `equip:` capability; `out_of_service` exists exactly while a
+   unit is OUT_OF_SERVICE; every unit event carries the unit's version and its status AFTER the command.
 6. **Events: CloudEvents 1.0 is MANDATORY** on every Kafka message produced or consumed (structured mode,
    no flat envelope, no dual-write, no dual-read, no envelope toggle; `TestNoEventEnvelopeToggleOrFlatEnvelope`).
-   Build and decode ONLY through `internal/adapters/kafka/cloudevents/` (generated from
-   `templates/cloudevents/cloudevents.go.tmpl`); `type` is
+   Build and decode ONLY through the generated CloudEvents helper package (from
+   `templates/cloudevents/cloudevents.go.tmpl`; it arrives with the events work and nothing publishes before
+   it); `type` is
    `com.warehouse.wms.equipment-management.<entity>.<EventName>`, with `source` and
    `dataschema` exactly as that helper builds them. A breaking payload change is a new `.v2` type, never a
    mutation. Consumers dispatch on the FULL `type`, dedupe on `id`, and skip/DLQ (never crash on) anything
@@ -51,7 +57,7 @@ make guide-lint   # these guides: skills load, references resolve, context budge
 make harness-test # unit-test the agent hooks
 ```
 
-FILL IN: how to run each binary locally (required env vars, ports).
+The API serves `GET /healthz` on `HTTP_ADDR` (default `:8080`); its Postgres and Kafka settings arrive with the adapters.
 
 ## Where things are written down (read before editing the matching area)
 
