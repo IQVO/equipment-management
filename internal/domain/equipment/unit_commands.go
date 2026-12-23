@@ -2,22 +2,19 @@ package equipment
 
 import "time"
 
-// TakeOutOfService takes an available, awaiting-inspection or charging unit out of service for a reason a
-// person may name (REPAIR, DAMAGE, MAINTENANCE, OTHER; ErrInvalidReason otherwise). A unit already out of
-// service is ErrAlreadyOutOfService and a unit in use is ErrIllegalTransition: a unit in use leaves through
-// the commands that end its session first. The unit's last pass is cleared.
+// TakeOutOfService takes an available, awaiting-inspection, charging or in-use unit out of service for a
+// reason a person may name (REPAIR, DAMAGE, MAINTENANCE, OTHER; ErrInvalidReason otherwise). A unit already out
+// of service is ErrAlreadyOutOfService. The caller ends the unit's session first, in the same unit of work: this
+// aggregate cannot see it. The unit's last pass is cleared.
 func (u *Unit) TakeOutOfService(now time.Time, reason OutOfServiceReason) error {
 	if !reason.Commandable() {
 		return ErrInvalidReason
 	}
-	switch u.status {
-	case StatusOutOfService:
+	if u.status == StatusOutOfService {
 		return ErrAlreadyOutOfService
-	case StatusAvailable, StatusAwaitingInspection, StatusCharging:
-		u.enterOutOfService(now, reason)
-		return nil
 	}
-	return ErrIllegalTransition
+	u.enterOutOfService(now, reason)
+	return nil
 }
 
 // enterOutOfService puts the unit out of service. The reason may be one a person cannot name: the

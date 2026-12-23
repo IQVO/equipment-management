@@ -13,14 +13,17 @@ import (
 
 // The reference is the transition table of the design, written down once as data. A command that is not
 // in the table for the unit's status must be refused with ErrIllegalTransition and leave everything as it was.
-const toReturnTarget equipment.Status = "*return" // the target of a return to service depends on the type and the gate
+const (
+	toReturnTarget  equipment.Status = "*return" // the target of a return to service depends on the type and the gate
+	toSignOnGateOff equipment.Status = "*signon" // a sign-on from AWAITING_INSPECTION is legal only while the gate is off
+)
 
 var transitions = map[equipment.Status]map[string]equipment.Status{
-	equipment.StatusAvailable:          {"take": equipment.StatusOutOfService, "start": equipment.StatusCharging},
-	equipment.StatusAwaitingInspection: {"take": equipment.StatusOutOfService},
+	equipment.StatusAvailable:          {"take": equipment.StatusOutOfService, "start": equipment.StatusCharging, "signon": equipment.StatusInUse},
+	equipment.StatusAwaitingInspection: {"take": equipment.StatusOutOfService, "signon": toSignOnGateOff},
 	equipment.StatusCharging:           {"take": equipment.StatusOutOfService, "end": equipment.StatusAvailable},
 	equipment.StatusOutOfService:       {"return": toReturnTarget},
-	equipment.StatusInUse:              {}, // leaves IN_USE only through sign-off, defect report and session-ending commands
+	equipment.StatusInUse:              {"take": equipment.StatusOutOfService, "signoff": equipment.StatusAvailable, "defect": equipment.StatusOutOfService},
 }
 
 var allStatuses = []equipment.Status{equipment.StatusAvailable, equipment.StatusInUse, equipment.StatusAwaitingInspection, equipment.StatusOutOfService, equipment.StatusCharging}
@@ -105,9 +108,23 @@ func (h *unitHarness) target(action string) (equipment.Status, bool) {
 	return to, ok
 }
 
+// legalTarget is target with the one gate-dependent row resolved: a sign-on from AWAITING_INSPECTION is legal only
+// while the site's pre-use gate is off.
+func (h *unitHarness) legalTarget(action string, gateOn bool) (equipment.Status, bool) {
+	to, ok := h.target(action)
+	if to == toSignOnGateOff {
+		return equipment.StatusInUse, !gateOn
+	}
+	return to, ok
+}
+
 // step checks one command's outcome against the table and records the model's move.
 func (h *unitHarness) step(t *rapid.T, action string, err error, to equipment.Status) {
-	want, legal := h.target(action)
+	h.stepWithGate(t, action, err, to, false)
+}
+
+func (h *unitHarness) stepWithGate(t *rapid.T, action string, err error, to equipment.Status, gateOn bool) {
+	want, legal := h.legalTarget(action, gateOn)
 	if !legal {
 		h.cov.ran[action+":refused"]++
 		isErr(t, fmt.Sprintf("%s from %s", action, h.m.status), err, equipment.ErrIllegalTransition)
@@ -122,7 +139,7 @@ func (h *unitHarness) step(t *rapid.T, action string, err error, to equipment.St
 	}
 	h.m.status = to
 	h.m.version++
-	h.m.hasPass = h.m.hasPass && (to == equipment.StatusAvailable || to == equipment.StatusCharging)
+	h.m.hasPass = h.m.hasPass && (to == equipment.StatusAvailable || to == equipment.StatusCharging || to == equipment.StatusInUse)
 	h.m.events = append(h.m.events, expectedEvent{"AvailabilityChanged", to, h.m.version})
 }
 
@@ -150,6 +167,26 @@ func (h *unitHarness) start(t *rapid.T) {
 
 func (h *unitHarness) end(t *rapid.T) {
 	h.step(t, "end", h.u.EndCharging(t0), equipment.StatusAvailable)
+}
+
+func (h *unitHarness) signOn(t *rapid.T) {
+	gate := rapid.Bool().Draw(t, "gate")
+	if gate && h.m.status == equipment.StatusAwaitingInspection {
+		h.cov.ran["signon:gate"]++
+	}
+	h.stepWithGate(t, "signon", h.u.SignOn(t0, gate), equipment.StatusInUse, gate)
+}
+
+func (h *unitHarness) signOff(t *rapid.T) {
+	h.step(t, "signoff", h.u.SignOff(t0), equipment.StatusAvailable)
+}
+
+func (h *unitHarness) defect(t *rapid.T) {
+	was := h.m.status
+	h.step(t, "defect", h.u.ReportDefect(t0), equipment.StatusOutOfService)
+	if got, ok := h.u.OutOfService(); was == equipment.StatusInUse && (!ok || got.Reason != equipment.ReasonDefectReported) {
+		t.Fatalf("defect report left reason %s", got.Reason)
+	}
 }
 
 func (h *unitHarness) ret(t *rapid.T) {
@@ -214,7 +251,7 @@ func (h *unitHarness) check(t *rapid.T) {
 func runUnitModel(t *rapid.T, cov *unitCoverage) {
 	h := newUnitHarness(t, cov)
 	t.Repeat(map[string]func(*rapid.T){
-		"take": h.take, "start": h.start, "end": h.end, "return": h.ret, "pull": h.pull, "": h.check,
+		"take": h.take, "start": h.start, "end": h.end, "return": h.ret, "signon": h.signOn, "signoff": h.signOff, "defect": h.defect, "pull": h.pull, "": h.check,
 	})
 }
 
@@ -226,14 +263,14 @@ func TestPropUnitAgainstATransitionTable(t *testing.T) {
 func TestPropUnitModelCoverage(t *testing.T) {
 	cov := newUnitCoverage()
 	rapid.Check(t, func(t *rapid.T) { runUnitModel(t, cov) })
-	for _, a := range []string{"take", "start", "end", "return"} {
+	for _, a := range []string{"take", "start", "end", "return", "signon", "signoff", "defect"} {
 		for _, outcome := range []string{"ok", "refused"} {
 			if cov.ran[a+":"+outcome] == 0 {
 				t.Errorf("the model test never ran %s with outcome %s", a, outcome)
 			}
 		}
 	}
-	for _, name := range []string{"take:badreason", "pull"} {
+	for _, name := range []string{"take:badreason", "pull", "signon:gate"} {
 		if cov.ran[name] == 0 {
 			t.Errorf("the model test never ran %s", name)
 		}

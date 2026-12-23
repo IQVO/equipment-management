@@ -119,12 +119,6 @@ func TestTakeOutOfServiceRefusals(t *testing.T) {
 	if r, _ := oos.OutOfService(); r.Reason != equipment.ReasonRepair || oos.Version() != 3 {
 		t.Fatalf("a refused command changed the unit: %+v v%d", r, oos.Version())
 	}
-	inUse := unitIn(t, equipment.StatusInUse)
-	err = inUse.TakeOutOfService(t0, equipment.ReasonRepair)
-	isErr(t, "in use", err, equipment.ErrIllegalTransition)
-	if errors.Is(err, equipment.ErrAlreadyOutOfService) {
-		t.Fatal("an in-use unit is not already out of service")
-	}
 	// An invalid reason is reported before the state is looked at.
 	isErr(t, "bad reason on a unit out of service", oos.TakeOutOfService(t0, "BOGUS"), equipment.ErrInvalidReason)
 }
@@ -307,5 +301,102 @@ func TestEventsAreOrderedAndPulledOnce(t *testing.T) {
 	}
 	if u.PullEvents() != nil {
 		t.Fatal("a second PullEvents returned events")
+	}
+}
+
+func TestTakeOutOfServiceWhileInUse(t *testing.T) {
+	now := t0.Add(2 * time.Hour)
+	u := unitIn(t, equipment.StatusInUse)
+	if err := u.TakeOutOfService(now, equipment.ReasonRepair); err != nil {
+		t.Fatal(err)
+	}
+	oos, in := u.OutOfService()
+	e := onlyEvent[equipment.AvailabilityChanged](t, u.PullEvents())
+	if !in || oos.Reason != equipment.ReasonRepair || !oos.Since.Equal(now) || u.Version() != 4 || e.PreviousStatus != equipment.StatusInUse || e.Status != equipment.StatusOutOfService || e.Reason != equipment.ReasonRepair {
+		t.Fatalf("after TakeOutOfService from IN_USE: %+v %v v%d %+v", oos, in, u.Version(), e)
+	}
+	if _, has := u.LastPassAt(); has {
+		t.Fatal("a unit that went out of service from IN_USE kept its pass")
+	}
+}
+
+func TestSignOnAndSignOff(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		from     equipment.Status
+		gate     bool
+		wantPass bool
+	}{{"available, gate on", equipment.StatusAvailable, true, true}, {"available, gate off", equipment.StatusAvailable, false, true}, {"awaiting, gate off", equipment.StatusAwaitingInspection, false, false}} {
+		t.Run(c.name, func(t *testing.T) {
+			u := unitIn(t, c.from)
+			signOnAndCheck(t, u, c.from, c.gate)
+			signOffAndCheck(t, u)
+			if _, has := u.LastPassAt(); has != c.wantPass {
+				t.Fatalf("pass held after sign-on and sign-off = %v, want %v", has, c.wantPass)
+			}
+		})
+	}
+}
+
+func signOnAndCheck(t *testing.T, u *equipment.Unit, from equipment.Status, gate bool) {
+	t.Helper()
+	now := t0.Add(time.Hour)
+	if err := u.SignOn(now, gate); err != nil {
+		t.Fatal(err)
+	}
+	e := onlyEvent[equipment.AvailabilityChanged](t, u.PullEvents())
+	if u.Status() != equipment.StatusInUse || u.Version() != 4 || e.Status != equipment.StatusInUse || e.PreviousStatus != from || e.Version != 4 || e.Reason != "" || !e.OccurredAt.Equal(now) {
+		t.Fatalf("after SignOn: %s v%d %+v", u.Status(), u.Version(), e)
+	}
+}
+
+func signOffAndCheck(t *testing.T, u *equipment.Unit) {
+	t.Helper()
+	if err := u.SignOff(t0.Add(2 * time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	e := onlyEvent[equipment.AvailabilityChanged](t, u.PullEvents())
+	if u.Status() != equipment.StatusAvailable || u.Version() != 5 || e.Status != equipment.StatusAvailable || e.PreviousStatus != equipment.StatusInUse || e.Version != 5 {
+		t.Fatalf("after SignOff: %s v%d %+v", u.Status(), u.Version(), e)
+	}
+}
+
+func TestSignOnRefusals(t *testing.T) {
+	for _, c := range []struct {
+		from equipment.Status
+		gate bool
+	}{{equipment.StatusAwaitingInspection, true}, {equipment.StatusInUse, false}, {equipment.StatusOutOfService, false}, {equipment.StatusCharging, false}} {
+		u := unitIn(t, c.from)
+		isErr(t, "SignOn from "+string(c.from), u.SignOn(t0, c.gate), equipment.ErrIllegalTransition)
+		if u.Status() != c.from || u.Version() != 3 || u.PullEvents() != nil {
+			t.Fatalf("a refused SignOn changed the unit from %s", c.from)
+		}
+	}
+}
+
+func TestSignOffRefusals(t *testing.T) {
+	for _, from := range []equipment.Status{equipment.StatusAvailable, equipment.StatusAwaitingInspection, equipment.StatusOutOfService, equipment.StatusCharging} {
+		u := unitIn(t, from)
+		isErr(t, "SignOff from "+string(from), u.SignOff(t0), equipment.ErrIllegalTransition)
+		isErr(t, "ReportDefect from "+string(from), u.ReportDefect(t0), equipment.ErrIllegalTransition)
+		if u.Status() != from || u.Version() != 3 || u.PullEvents() != nil {
+			t.Fatalf("a refused command changed the unit from %s", from)
+		}
+	}
+}
+
+func TestReportDefect(t *testing.T) {
+	now := t0.Add(3 * time.Hour)
+	u := unitIn(t, equipment.StatusInUse)
+	if err := u.ReportDefect(now); err != nil {
+		t.Fatal(err)
+	}
+	oos, in := u.OutOfService()
+	e := onlyEvent[equipment.AvailabilityChanged](t, u.PullEvents())
+	if !in || oos.Reason != equipment.ReasonDefectReported || !oos.Since.Equal(now) || u.Version() != 4 || e.Reason != equipment.ReasonDefectReported || e.PreviousStatus != equipment.StatusInUse {
+		t.Fatalf("after ReportDefect: %+v %v v%d %+v", oos, in, u.Version(), e)
+	}
+	if _, has := u.LastPassAt(); has {
+		t.Fatal("a unit with a reported defect kept its pass")
 	}
 }

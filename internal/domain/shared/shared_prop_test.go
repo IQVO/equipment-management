@@ -88,6 +88,8 @@ func opaqueTokens() []opaqueToken {
 			func(s string) bool { return shared.SiteCode(s).Valid() }, shared.ErrInvalidSiteCode},
 		{"AssociateID", shared.MaxAssociateIDLength, func(s string) (string, error) { v, err := shared.NewAssociateID(s); return v.String(), err },
 			func(s string) bool { return shared.AssociateID(s).Valid() }, shared.ErrInvalidAssociateID},
+		{"StationID", shared.MaxStationIDLength, func(s string) (string, error) { v, err := shared.NewStationID(s); return v.String(), err },
+			func(s string) bool { return shared.StationID(s).Valid() }, shared.ErrInvalidStationID},
 		{"QualificationName", shared.MaxQualificationNameLength, func(s string) (string, error) { v, err := shared.NewQualificationName(s); return v.String(), err },
 			func(s string) bool { return shared.QualificationName(s).Valid() }, shared.ErrInvalidQualificationName},
 	}
