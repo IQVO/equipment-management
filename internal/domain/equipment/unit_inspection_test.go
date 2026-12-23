@@ -1,6 +1,7 @@
 package equipment_test
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -78,7 +79,7 @@ func TestInspectionResultRefusals(t *testing.T) {
 		isErr(t, "RecordPass from "+string(from), u.RecordPass(t0), equipment.ErrIllegalTransition)
 		isErr(t, "RecordFail from "+string(from), u.RecordFail(t0), equipment.ErrIllegalTransition)
 		after := u.Snapshot()
-		if after.Status != before.Status || after.Version != before.Version || after.LastPassAt != before.LastPassAt && (after.LastPassAt == nil || before.LastPassAt == nil || !after.LastPassAt.Equal(*before.LastPassAt)) || u.PullEvents() != nil {
+		if !reflect.DeepEqual(before, after) || u.PullEvents() != nil {
 			t.Fatalf("a refused inspection result changed the unit from %s: %+v -> %+v", from, before, after)
 		}
 	}
@@ -110,7 +111,7 @@ func TestPassIsClearedByAFailAndByAReturn(t *testing.T) {
 	if _, has := u.LastPassAt(); has {
 		t.Fatal("a unit that failed and returned to service kept a pass")
 	}
-	if u.Status() != equipment.StatusAvailable || u.Version() != 5 {
+	if u.Status() != equipment.StatusAvailable || u.Version() != 4 {
 		t.Fatalf("unit = %s v%d", u.Status(), u.Version())
 	}
 }

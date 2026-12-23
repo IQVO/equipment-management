@@ -60,9 +60,10 @@
   `ErrNotOutOfService` match it too). `SignOn` (from `AVAILABLE`, or from `AWAITING_INSPECTION` only while the gate is
   off), `SignOff` and `ReportDefect` (from `IN_USE`) and `TakeOutOfService` from `IN_USE` are there; the unit cannot see
   its session, so the session package performs the ones that leave `IN_USE` together with ending the session. The
-  inspection transitions (a pass making the unit available, a fail taking it out of service) are refused until the
-  use cases that apply an inspection result exist; the inspection model itself is in `internal/domain/inspection`
-  (ADR 0003).
+  inspection transitions are `RecordPass` (from `AWAITING_INSPECTION` or `AVAILABLE`: sets `last_pass_at`, leaves the
+  unit `AVAILABLE`; on an `AVAILABLE` unit it adds one to the version and raises no event, since no status changed)
+  and `RecordFail` (from `AVAILABLE` or `AWAITING_INSPECTION`: out of service for `FAILED_INSPECTION`, pass cleared);
+  both refuse every other status. The inspection model itself is in `internal/domain/inspection` (ADR 0003).
 - **Template** (`internal/domain/inspection`, `Publish`, `Reconcile`): immutable once published. A version above 1
   needs the one before it (the caller says whether it exists); the same content published again is a repeat, other
   content under a published version is `ErrTemplateVersionImmutable`; items keep the author's order; an item code is

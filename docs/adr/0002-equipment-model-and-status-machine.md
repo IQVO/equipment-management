@@ -81,10 +81,16 @@ part of the model owns the command.
 | `AVAILABLE` | start charging | `CHARGING` | unit |
 | `CHARGING` | end charging | `AVAILABLE` | unit |
 
-14. **What the domain refuses today.** The unit implements the rows it owns. The rows owned by the inspection need
-    an inspection record and arrive with it; until then a unit refuses them as illegal transitions. The rows owned by
-    the session (sign-on, sign-off, defect report, and taking a unit out of service while it is `IN_USE`) arrived
-    with [ADR 0004](./0004-equipment-sessions-refusals-lock-order-and-timers.md): the unit implements them and the
+14. **What the domain refuses.** The unit implements every row of the table, and every other command from every
+    other status is `ErrIllegalTransition`. The rows owned by the inspection are `RecordPass` and `RecordFail`
+    (see [ADR 0003](./0003-pre-use-inspection-and-freshness.md)): a pass sets `last_pass_at` and leaves the unit
+    `AVAILABLE`; a fail takes it out of service for `FAILED_INSPECTION` and clears the pass. A pass on a unit that
+    is already `AVAILABLE` refreshes `last_pass_at` and adds one to the version, but changes no status, so it raises
+    no `AvailabilityChanged` (that event is raised on every change of status and on no other); the inspection's own
+    event carries the unit's version after the command. A unit that is in use, charging or out of service is not
+    inspected: both commands refuse it. The rows owned by the session (sign-on, sign-off, defect report, and taking
+    a unit out of service while it is `IN_USE`) arrived with
+    [ADR 0004](./0004-equipment-sessions-refusals-lock-order-and-timers.md): the unit implements them and the
     session package performs the ones that leave `IN_USE` together with the end of the session. Sign-on from
     `AWAITING_INSPECTION` is a legal transition only while the site's gate is off.
 15. **Two refusals have names.** `ErrAlreadyOutOfService` and `ErrNotOutOfService` are illegal transitions that
@@ -119,8 +125,9 @@ part of the model owns the command.
 
 - The domain is pure Go in `internal/domain/shared` (the codes, ids, version and `Clock`) and
   `internal/domain/equipment`; the use cases, persistence, REST and event encoding follow in later work.
-- The status enum is complete today, but the inspection transitions are not callable until the inspection
-  aggregate exists. The session transitions are callable (ADR 0004).
+- The status enum and every transition of the table are callable: the inspection rows (`RecordPass`,
+  `RecordFail`) and the session rows (ADR 0004). The use case that applies an inspection result checks what the
+  unit cannot see (the type requires a check, the checklist version is the pinned one) before it calls them.
 - Because a type may not list another type's `equip:` capability, a type cannot be made to look like another type
   to a station that matches on `equip:`.
 - A type that has units cannot change class, so a mistake in a class is fixed by a new type and a new unit, not by

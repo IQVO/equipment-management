@@ -137,6 +137,8 @@ func (h *unitHarness) stepWithGate(t *rapid.T, action string, err error, to equi
 	if want != toReturnTarget && want != to {
 		t.Fatalf("table error: %s from %s leads to %s, not %s", action, h.m.status, want, to)
 	}
+	// changed because: a pass on an available unit is a command that changes no status, so it moves the version and
+	// raises no availability event; every other command still changes the status and raises one.
 	changed := to != h.m.status
 	h.m.status = to
 	h.m.version++

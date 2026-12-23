@@ -119,12 +119,11 @@ outside the domain.
 
 ## Consequences
 
-- The inspection model is complete and tested on its own. The unit's inspection rows in the table of ADR 0002 (a
-  `PASS` sets `last_pass_at` and moves `AWAITING_INSPECTION` to `AVAILABLE`; a `FAIL` goes out of service for
-  `FAILED_INSPECTION`) are still refused by the unit as illegal transitions; they arrive with the use case that
-  applies a result to a unit, which also checks the preconditions that need the unit and the type (the type
-  requires a check, the unit is not in use, charging or out of service, the version of the pinned checklist is
-  current).
+- The inspection model is complete and tested on its own. The unit's inspection rows in the table of ADR 0002 are
+  the unit's `RecordPass` and `RecordFail` (a pass sets `last_pass_at` and leaves the unit `AVAILABLE`; a fail
+  goes out of service for `FAILED_INSPECTION`). The use case that applies a result to a unit checks the
+  preconditions that need the unit and the type first (the type requires a check, the unit is not in use,
+  charging or out of service, the version of the pinned checklist is current), as ADR 0007 records.
 - Storage, the REST routes and the event encoding follow. The template and inspection snapshots are the shape the
   persistence stores; the inspection's table has no update.
 - A retired or wrong checklist is replaced by a new version and the type is redefined to pin it; an inspection

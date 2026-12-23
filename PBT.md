@@ -17,9 +17,9 @@
 | `internal/domain/shared` | B value objects | `TestPropCodeParsersAgreeWithTheirRegexp`, `TestPropOpaqueTokensAreTrimmedAndBounded`, `TestPropIDsAgreeWithTheUUIDv7Regexp` | a regexp or a naive oracle per parser | inputs drawn from an alphabet of near misses | the generators draw accepted and refused inputs |
 
 The unit model test also checks, after every command, that `Restore(Snapshot(unit))` equals the unit and that
-`out_of_service` is present exactly while the unit is out of service. Its table holds the sign-on, sign-off and
-defect-report rows (sign-on from `AWAITING_INSPECTION` only while the gate is off) and taking a unit out of service from
-`IN_USE`; a unit in `IN_USE` is reached by a sign-on or by restoring a snapshot.
+`out_of_service` is present exactly while the unit is out of service. Its table holds the sign-on, sign-off,
+defect-report, inspection pass and inspection fail rows (sign-on from `AWAITING_INSPECTION` only while the gate is off;
+a pass on an `AVAILABLE` unit moves the version and raises no event) and taking a unit out of service from `IN_USE`; a unit in `IN_USE` is reached by a sign-on or by restoring a snapshot.
 
 The session model checks after every step that the unit and the model agree, that at most one session is active and
 exactly while the unit is `IN_USE`, that the pending events of every session and of the unit are exactly those the model
