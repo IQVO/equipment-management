@@ -7,12 +7,23 @@
 | Package | Class (A-E) | Test | Model | Illegal commands | Coverage assertion |
 |---|---|---|---|---|---|
 | `internal/domain/equipment` (Unit) | A aggregate | `TestPropUnitAgainstATransitionTable` | the design's transition table as data (status -> command -> status), the version, whether a pass is held, and the expected events (name, status after, version) | every command from every status the table does not list (`ErrIllegalTransition`), reasons a person may not name, a unit started in each of the five statuses | `TestPropUnitModelCoverage`: every command ran accepted and refused, every status was observed |
+| `internal/domain/session` | A aggregate | `TestPropSessionAgainstAReferenceModel` | plain values: the unit's status and version, who is signed on, the last pass, the policy switches, each associate's licence, the clock, and the events each step must raise; the sign-on is judged by the design's refusal table written again as data | sign-on in every refusal state, sign-off of an ended session, sign-off for `UNIT_OUT_OF_SERVICE`, out of service with a bad reason and while already out of service, a defect report outside a session, every unit command from every status | `TestPropSessionModelCoverage`: every kind of step ran, accepted and refused |
+| `internal/domain/session` (sign-on order) | A aggregate | `TestPropSignOnRefusalOrder`, `TestEveryWorldIsDecidedByTheFirstRowThatHolds` | the refusal table as data: the first row that holds decides; the second test enumerates all 2280 consistent combinations of the conditions | every combination, including those where several rows hold at once | the enumeration asserts every row decided at least one world, a sign-on was reached and several rows held at once |
+| `internal/domain/policy` | A aggregate | `TestPropPolicyAgainstAModel` | the settings and the version; invalid first, the feed guard second, equal settings no change, otherwise replace and add one | invalid hours, the licence check on without a live feed, the same settings again | `TestPropPolicyModelCoverage`: each branch was reached |
+| `internal/domain/licence` | A aggregate (order-insensitive copy) | `TestPropAnyOrderOfGrantsAndRevokesConverges`, `TestPropOutcomeFollowsTheVersion`, `TestPropDecideAgainstTheRule` | the standing is what the event of the highest version says; the verdict is the plain rule | any permutation of the events of one key, every event delivered twice, an instant before, inside and after the window | `TestPropLicenceGeneratorsReachEveryVerdict`: every verdict and every outcome occurred |
 | `internal/domain/equipment` (Type) | A aggregate | `TestPropTypeAgainstAModel` | a pool of labelled definitions (same meaning, other meaning, invalid) and the version | invalid definitions, a changed code, a changed class while units exist, an unchanged definition | `TestPropTypeModelCoverage`: invalid, has-units, no-change and changed were all reached |
 | `internal/domain/shared` | B value objects | `TestPropCodeParsersAgreeWithTheirRegexp`, `TestPropOpaqueTokensAreTrimmedAndBounded`, `TestPropIDsAgreeWithTheUUIDv7Regexp` | a regexp or a naive oracle per parser | inputs drawn from an alphabet of near misses | the generators draw accepted and refused inputs |
 
 The unit model test also checks, after every command, that `Restore(Snapshot(unit))` equals the unit and that
-`out_of_service` is present exactly while the unit is out of service. A unit in `IN_USE` is reached by restoring a
-snapshot: its sign-on and sign-off commands belong to a later aggregate.
+`out_of_service` is present exactly while the unit is out of service. Its table holds the sign-on, sign-off and
+defect-report rows (sign-on from `AWAITING_INSPECTION` only while the gate is off) and taking a unit out of service from
+`IN_USE`; a unit in `IN_USE` is reached by a sign-on or by restoring a snapshot.
+
+The session model checks after every step that the unit and the model agree, that at most one session is active and
+exactly while the unit is `IN_USE`, that the pending events of every session and of the unit are exactly those the model
+expects, and that an ended session round-trips and does not change however it is ended again. The licence test builds
+every event set with distinct versions, as the producer's counter guarantees; two different events with the same version
+for one key are not a case the producer can send.
 
 ## Fuzz targets (Go native fuzzing)
 
@@ -21,6 +32,11 @@ snapshot: its sign-on and sign-off commands belong to a later aggregate.
 | `FuzzNewSiteCode`, `FuzzNewAssociateID`, `FuzzNewQualificationName` | `internal/domain/shared` | an opaque token | never panics; an accepted value is `Valid` and parsing it again returns it |
 | `FuzzNewUnitCode`, `FuzzNewTypeCode`, `FuzzNewTemplateID`, `FuzzNewCapability` | `internal/domain/shared` | a code | never panics; an accepted value is returned unchanged and `Valid` |
 | `FuzzNewIDs` | `internal/domain/shared` | a UUID string | the three id parsers agree; an accepted id is returned unchanged |
+| `FuzzNewStationID` | `internal/domain/shared` | an opaque token | never panics; an accepted value is `Valid` and parsing it again returns it |
+| `FuzzRestorePolicy` | `internal/domain/policy` | a stored policy | never panics; an accepted snapshot restores to itself with hours inside their range |
+| `FuzzRestoreStanding` | `internal/domain/licence` | a stored licence copy | never panics; an accepted snapshot restores to itself |
+| `FuzzRestoreSession` | `internal/domain/session` | a stored session | never panics; an accepted snapshot restores to itself and an ended one ended at or after its start |
+| `FuzzSignOnInputs` | `internal/domain/session` | an associate, a station and a session id | never panics; a success is an active session of a valid associate that puts the unit in use and restores from its own snapshot; a refusal changes nothing |
 | `FuzzDefineType` | `internal/domain/equipment` | the free-form fields of a type definition | never panics; an accepted type keeps its invariants and restores from its own snapshot |
 | `FuzzRestoreUnit` | `internal/domain/equipment` | a stored unit | never panics; an accepted snapshot restores to itself |
 
@@ -35,8 +51,9 @@ snapshot: its sign-on and sign-off commands belong to a later aggregate.
 
 ## Not covered, and why
 
-- `internal/domain/inspection`, the equipment session and the use cases do not exist yet; each gets its own model test
-  with its package.
+- `internal/domain/inspection` and the use cases do not exist yet; each gets its own model test with its package.
+- `session.SignOn` returns the error of the unit's own `SignOn` if it ever refused after the decision allowed the
+  sign-on; the decision guarantees it cannot, so that one statement is not reached by any test.
 
 ## Findings
 

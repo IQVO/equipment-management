@@ -45,6 +45,24 @@ func FuzzNewAssociateID(f *testing.F) {
 	})
 }
 
+func FuzzNewStationID(f *testing.F) {
+	for _, s := range []string{"PACK-04", " PACK-04 ", "", "a\x00", "\xff"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		v, err := shared.NewStationID(s)
+		if err != nil {
+			return
+		}
+		if !v.Valid() {
+			t.Fatalf("NewStationID(%q) = %q, not Valid", s, v)
+		}
+		if again, err := shared.NewStationID(v.String()); err != nil || again != v {
+			t.Fatalf("NewStationID is not idempotent on %q", v)
+		}
+	})
+}
+
 func FuzzNewQualificationName(f *testing.F) {
 	for _, s := range []string{"reach-truck", " Reach Truck ", "", "a\x00", "\xff"} {
 		f.Add(s)
