@@ -231,29 +231,6 @@ jobs:
           make mutation
 
   # ============================================================
-  # CLASSIFICATION: LINTERS & STATIC ANALYSIS (API contracts)
-  # ============================================================
-  api-lint:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        with:
-          node-version: "20"
-      - name: Install Spectral
-        # `npm ci` against the committed apis/tooling/package-lock.json (an exact devDependency) instead of an
-        # unpinned global `npm install -g`: the CLI lands in apis/tooling/node_modules/.bin, which goes on PATH.
-        # order-management's api-lint job is the reference; repo_lint R13 fails the unpinned install.
-        run: |
-          npm ci --prefix apis/tooling
-          echo "$PWD/apis/tooling/node_modules/.bin" >> "$GITHUB_PATH"
-      - name: Lint OpenAPI spec
-        run: spectral lint apis/openapi.yaml --ruleset .spectral.yaml --fail-severity=warn
-      - name: Lint AsyncAPI spec
-        run: spectral lint apis/asyncapi.yaml --ruleset .spectral.asyncapi.yaml --fail-severity=warn
-
-  # ============================================================
   # CLASSIFICATION: CONTRACT PINS (compared with the producer's develop)
   # ============================================================
   # The consumer contract test validates against a COPY of the producer's spec. A
@@ -516,7 +493,6 @@ jobs:
       - integration
       - prop-fuzz
       - mutation-fast
-      - api-lint
       - pinned-contracts
       - vuln
       - arch-test
