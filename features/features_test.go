@@ -24,11 +24,14 @@ func TestFeatures(t *testing.T) {
 // InitializeScenario registers every step over a fresh world per scenario.
 func InitializeScenario(sc *godog.ScenarioContext) {
 	w := &world{}
+	iw := newInspectionWorld()
 	sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
 		*w = *newWorld()
+		*iw = *newInspectionWorld()
 		return ctx, nil
 	})
 	registerTypeSteps(sc, w)
 	registerUnitSteps(sc, w)
 	registerOutcomeSteps(sc, w)
+	registerInspectionSteps(sc, iw)
 }
