@@ -108,18 +108,22 @@ func SignOn(now time.Time, id shared.SessionID, f SignOnFacts) (*Session, Decisi
 
 // validate checks the facts that must hold before any state is looked at.
 func (f SignOnFacts) validate() error {
-	switch {
-	case !f.Associate.Valid():
+	if !f.Associate.Valid() {
 		return shared.ErrInvalidAssociateID
-	case f.Station != "" && !f.Station.Valid():
+	}
+	if f.Station != "" && !f.Station.Valid() {
 		return shared.ErrInvalidStationID
-	case f.Unit == nil:
+	}
+	if f.Unit == nil {
 		return ErrUnitNotFound
-	case f.Type == nil:
+	}
+	if f.Type == nil {
 		return equipment.ErrInvalidType
-	case f.Type.Code() != f.Unit.TypeCode():
+	}
+	if f.Type.Code() != f.Unit.TypeCode() {
 		return equipment.ErrTypeMismatch
-	case f.Policy == nil || f.Policy.Site() != f.Unit.Site():
+	}
+	if f.Policy == nil || f.Policy.Site() != f.Unit.Site() {
 		return ErrInconsistentFacts
 	}
 	return nil

@@ -36,12 +36,13 @@ type Standing struct {
 // Decide says whether the associate holds the licence at now. No row (nil) or a revoked row is Missing; a start
 // after now is NotYetValid; an end at or before now is Expired.
 func Decide(s *Standing, now time.Time) Verdict {
-	switch {
-	case s == nil || s.revoked:
+	if s == nil || s.revoked {
 		return Missing
-	case s.validFrom.After(now):
+	}
+	if s.validFrom.After(now) {
 		return NotYetValid
-	case !s.validUntil.IsZero() && !s.validUntil.After(now):
+	}
+	if !s.validUntil.IsZero() && !s.validUntil.After(now) {
 		return Expired
 	}
 	return Valid

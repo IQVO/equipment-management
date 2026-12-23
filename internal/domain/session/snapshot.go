@@ -76,20 +76,25 @@ func Restore(snap Snapshot) (*Session, error) {
 
 // validateShape checks the identity and the optional station.
 func (s *Session) validateShape() error {
-	switch {
-	case !s.id.Valid():
+	if !s.id.Valid() {
 		return shared.ErrInvalidSessionID
-	case !s.unitID.Valid():
+	}
+	if !s.unitID.Valid() {
 		return shared.ErrInvalidUnitID
-	case !s.site.Valid():
+	}
+	if !s.site.Valid() {
 		return shared.ErrInvalidSiteCode
-	case !s.unitCode.Valid():
+	}
+	if !s.unitCode.Valid() {
 		return shared.ErrInvalidUnitCode
-	case !s.typeCode.Valid():
+	}
+	if !s.typeCode.Valid() {
 		return shared.ErrInvalidTypeCode
-	case !s.associate.Valid():
+	}
+	if !s.associate.Valid() {
 		return shared.ErrInvalidAssociateID
-	case s.station != "" && !s.station.Valid():
+	}
+	if s.station != "" && !s.station.Valid() {
 		return shared.ErrInvalidStationID
 	}
 	return nil
