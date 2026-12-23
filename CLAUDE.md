@@ -23,10 +23,16 @@ Richest aggregate: `Unit` (package `equipment`). Binaries: the API (cmd/api) now
    (`.claude/rules/fleet/agent-authority.md`).
 4. **No outbound calls to sibling contexts without an ADR.** Cross-context data arrives as events kept in
    local copies (`.claude/rules/fleet/context-boundaries.md`).
-5. **An ADR comes first** for a new cross-context contract or any auth. Repo-specific rules (ADR 0001, ADR 0002):
+5. **An ADR comes first** for a new cross-context contract or any auth. Repo-specific rules (ADR 0001, 0002, 0003, 0004, 0005):
    associates are opaque ids, no names, contact data, free text or photos, reasons are codes; every type
    grants `equip:<type code>` and no other type's `equip:` capability; `out_of_service` exists exactly while a
    unit is OUT_OF_SERVICE; every unit event carries the unit's version and its status AFTER the command.
+   A published checklist version never changes and an inspection holds answer codes only; freshness is hours
+   from the last pass (1..24, default 8), judged at sign-on only. A session is ACTIVE exactly while its unit is
+   IN_USE (at most one ACTIVE session per unit and per associate); a unit in use leaves service only through
+   `session.TakeOutOfService` / `session.ReportDefect`, which end the session first; the sign-on refusals have a
+   fixed order (ADR 0004); `licence_check` and `pre_use_gate` are per-site and off by default, and
+   `licence_check` cannot be turned on before the licence feed is live (ADR 0005).
 6. **Events: CloudEvents 1.0 is MANDATORY** on every Kafka message produced or consumed (structured mode,
    no flat envelope, no dual-write, no dual-read, no envelope toggle; `TestNoEventEnvelopeToggleOrFlatEnvelope`).
    Build and decode ONLY through the generated CloudEvents helper package (from

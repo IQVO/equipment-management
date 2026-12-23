@@ -25,6 +25,14 @@
   name 1 to 80) bytes of valid UTF-8 with no control character, case preserved. An associate is an opaque id: no name, contact
   data or free text enters this context.
 - **Limits**: `max_load_kg`, `max_lift_height_m` (held as decimetres, `MaxLiftHeightDm`), `positions`. A zero is absent.
+- **Checklist template** (`inspection.Template`): one version of a checklist, keyed by `(TemplateID, version)`, with a
+  title of 1 to 80 characters and 1 to 60 items. An **item** has an `ItemCode` (the shape of a type code, unique in
+  the template), a text of 1 to 200 characters written by the author, `required` and `allow_not_applicable`.
+- **Answer**: `OK`, `DEFECT` or `NOT_APPLICABLE`, exactly as written. **Result**: `PASS` or `FAIL`. A required item
+  answered `DEFECT` is **failed** and fails the inspection; an optional one is **advisory** and never does.
+- **Pre-use inspection** (`inspection.PreUseInspection`): one checklist answered whole for one unit. It holds codes
+  only: no note, no free text, no photo.
+- **Freshness**: a pass covers a sign-on for 1 to 24 hours (default 8) from the pass, judged at sign-on only.
 - **Session** (`session.Session`): one associate's use of one unit, `ACTIVE` or `ENDED`; its `associate_id` is the
   station occupant. **Reason**: `OPERATOR`, `SUPERVISOR` (the two a person may name), `SESSION_EXPIRED`,
   `LICENCE_REVOKED`, `LICENCE_EXPIRED`, `UNIT_OUT_OF_SERVICE`. A code, never free text.
@@ -52,7 +60,20 @@
   `ErrNotOutOfService` match it too). `SignOn` (from `AVAILABLE`, or from `AWAITING_INSPECTION` only while the gate is
   off), `SignOff` and `ReportDefect` (from `IN_USE`) and `TakeOutOfService` from `IN_USE` are there; the unit cannot see
   its session, so the session package performs the ones that leave `IN_USE` together with ending the session. The
-  inspection transitions arrive with the inspection aggregate and are refused until then.
+  inspection transitions (a pass making the unit available, a fail taking it out of service) are refused until the
+  use cases that apply an inspection result exist; the inspection model itself is in `internal/domain/inspection`
+  (ADR 0003).
+- **Template** (`internal/domain/inspection`, `Publish`, `Reconcile`): immutable once published. A version above 1
+  needs the one before it (the caller says whether it exists); the same content published again is a repeat, other
+  content under a published version is `ErrTemplateVersionImmutable`; items keep the author's order; an item code is
+  unique in its template. `Snapshot` / `RestoreTemplate` round-trip it.
+- **PreUseInspection** (`inspection.Submit`): submitted whole; there is no open state and no command on it. `Evaluate`
+  refuses, in this order, an answer that is not a code, a required item with no answer, an item the template does not
+  list, and `NOT_APPLICABLE` where the item does not allow it; otherwise the result is `FAIL` exactly when a required
+  item is answered `DEFECT`. Immutable and append-only; the snapshot has no text field and a test pins that.
+  `Fresh(lastPassAt, now, hours)` is true only when there is a pass, the window is 1 to 24 hours and `now` is
+  strictly before the pass plus the window. `Snapshot` / `RestoreInspection` round-trip it and re-check that the
+  result and the failed and advisory items agree with the answers.
 - **Session** (`internal/domain/session`, `SignOn`, `Decide`, `Session.SignOff`, `Session.End`, `TakeOutOfService`,
   `ReportDefect`): ACTIVE exactly while its unit is `IN_USE`; version 1 while active, 2 once ended; ended exactly once,
   at or after the start, with one reason, then immutable (ending it again answers false and raises nothing); the grants
@@ -84,14 +105,20 @@
 - `AvailabilityChanged` (`UnitID, Site, UnitCode, TypeCode, Status, PreviousStatus, Reason, Version, OccurredAt`):
   raised on every status change; `Status` and `Version` are those AFTER the command; `Reason` is set exactly while
   `Status` is `OUT_OF_SERVICE`.
-
 - `SignedOn` (`SessionID, UnitID, Site, UnitCode, TypeCode, AssociateID, StationID, Capabilities, Limits, StartedAt,
   LicenceChecked, InspectionChecked, UnitStatus, Version`): raised by a new session; `StationID` and `Limits` are
   omitted when absent when encoded; the key is `UnitID`.
 - `SignedOff` (`SessionID, UnitID, Site, UnitCode, TypeCode, AssociateID, StationID, EndedAt, Reason, UnitStatus,
   Version`): raised when a session ends; `UnitStatus` is the unit's status after (`OUT_OF_SERVICE` for
   `UNIT_OUT_OF_SERVICE`, `AVAILABLE` otherwise). The caller publishes the session's events before the unit's.
+- `PreUseInspectionRecorded` (`InspectionID, UnitID, Site, UnitCode, TypeCode, TemplateID, TemplateVersion, Associate,
+  Result, FailedItemCodes, RecordedAt, ValidUntil, UnitStatus, Version`): built by `PreUseInspection.Recorded` from the
+  unit as it is AFTER the result was applied. `UnitStatus` and `Version` are those after the command and equal the
+  availability change of the same command; a `PASS` needs `AVAILABLE` and a `FAIL` needs `OUT_OF_SERVICE`;
+  `FailedItemCodes` only on `FAIL`, `ValidUntil` only on `PASS`.
 
 ## Key use cases (internal/application/usecases)
 
-None yet: the application layer, the persistence, the REST surface and the event encoding come after the domain.
+None yet: the application layer, the persistence, the REST surface and the event encoding come after the domain. The
+use case that records an inspection will check, before `Submit`, that the type requires a check, that the unit is not in
+use, charging or out of service and that the submitted template version is the one the type pins (ADR 0003).

@@ -34,7 +34,8 @@ unleash:
     # with "99" and exits 10 with 99.
     #
     # Measured 2026-12-22 under the heavy lock (one `gremlins unleash` run per package): shared killed 58 of 58
-    # mutants, equipment 68 of 68, policy 11 of 11, licence 15 of 15 and session 63 of 63, so efficacy and mutant
-    # coverage were 100.00% in every package and the gates sit one below the measurement. Never lower them.
+    # mutants, equipment 68 of 68, inspection 76 of 76, policy 11 of 11, licence 15 of 15 and session 63 of 63, so
+    # efficacy and mutant coverage were 100.00% in every package and the gates sit one below the measurement. Never
+    # lower them.
     efficacy: 99
     mutant-coverage: 99
