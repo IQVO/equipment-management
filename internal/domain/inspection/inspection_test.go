@@ -255,3 +255,21 @@ func TestRecordedEventRefusesAUnitStateThePassOrFailCannotLeave(t *testing.T) {
 		}
 	}
 }
+
+// TestSmallestVersionsAreAccepted: unit version 1 and template version 1 are inclusive lower bounds.
+func TestSmallestVersionsAreAccepted(t *testing.T) {
+	def := checklist()
+	def.Version = 1
+	in := mustSubmit(t, mustTemplate(t, def), allOK())
+	if in.TemplateVersion() != 1 {
+		t.Fatalf("template version = %d", in.TemplateVersion())
+	}
+	if _, err := inspection.RestoreInspection(in.Snapshot()); err != nil {
+		t.Fatalf("an inspection of template version 1 does not restore: %v", err)
+	}
+	after := unitAfter(equipment.StatusAvailable)
+	after.Version = 1
+	if ev, err := in.Recorded(after, 8); err != nil || ev.Version != 1 {
+		t.Fatalf("Recorded with unit version 1 = %+v, %v", ev, err)
+	}
+}

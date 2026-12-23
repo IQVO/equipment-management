@@ -218,3 +218,15 @@ func TestRestoreTemplateRefusesABrokenRecord(t *testing.T) {
 		}
 	}
 }
+
+// TestPublishSmallestTemplate: the lower bounds are inclusive. One item and version 1 are a template.
+func TestPublishSmallestTemplate(t *testing.T) {
+	def := inspection.TemplateDefinition{ID: "a", Version: 1, Title: "T", Items: []inspection.Item{{Code: "a", Text: "x"}}}
+	tpl, err := inspection.Publish(t0, def, false)
+	if err != nil || tpl.Version() != 1 || len(tpl.Items()) != 1 {
+		t.Fatalf("Publish = %v, %v", tpl, err)
+	}
+	if _, err := inspection.RestoreTemplate(tpl.Snapshot()); err != nil {
+		t.Fatalf("the smallest template does not restore: %v", err)
+	}
+}
