@@ -29,7 +29,7 @@ COVERAGE_THRESHOLD := 90
 # domain logic (see HARNESS.md's mutation-testing section).
 # Every stateful-aggregate (class A) domain package; CI's mutation-fast runs `make mutation`, so this list is the
 # single source of truth (fleet rule property-and-fuzz-testing, section 4).
-MUTATION_FAST_PKGS ?= ./internal/domain/shared ./internal/domain/equipment
+MUTATION_FAST_PKGS ?= ./internal/domain/shared ./internal/domain/equipment ./internal/domain/policy ./internal/domain/licence ./internal/domain/session
 # The exhaustive scheduled run — kept in sync with the `mutation` CI job.
 MUTATION_FULL_PKG  := ./internal/domain
 

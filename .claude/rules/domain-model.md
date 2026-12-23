@@ -21,10 +21,18 @@
   to process-path-management; this context grants `equip:<type code>` for every type and checks only the shape.
 - **TypeCode** `^[a-z0-9][a-z0-9-]{0,39}$`. **UnitCode** `^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$`, unique within a site.
   **TemplateID** has the shape of a type code.
-- **SiteCode**, **AssociateID**, **QualificationName**: trimmed opaque tokens of 1 to 64 (qualification name 1 to 80)
-  bytes of valid UTF-8 with no control character, case preserved. An associate is an opaque id: no name, contact
+- **SiteCode**, **AssociateID**, **StationID**, **QualificationName**: trimmed opaque tokens of 1 to 64 (qualification
+  name 1 to 80) bytes of valid UTF-8 with no control character, case preserved. An associate is an opaque id: no name, contact
   data or free text enters this context.
 - **Limits**: `max_load_kg`, `max_lift_height_m` (held as decimetres, `MaxLiftHeightDm`), `positions`. A zero is absent.
+- **Session** (`session.Session`): one associate's use of one unit, `ACTIVE` or `ENDED`; its `associate_id` is the
+  station occupant. **Reason**: `OPERATOR`, `SUPERVISOR` (the two a person may name), `SESSION_EXPIRED`,
+  `LICENCE_REVOKED`, `LICENCE_EXPIRED`, `UNIT_OUT_OF_SERVICE`. A code, never free text.
+- **Policy** (`policy.Policy`): the per-site switches `licence_check` and `pre_use_gate` (both off by default), the
+  inspection validity (1 to 24 hours, default 8) and the session cap (1 to 24 hours, default 12). No stored policy
+  means the defaults.
+- **Standing** (`licence.Standing`): the local copy of one qualification of one associate, with a validity window and
+  a version. **Verdict**: `VALID`, `MISSING`, `EXPIRED`, `NOT_YET_VALID`.
 - **Version**: the optimistic-concurrency counter of an aggregate. **Clock**: tells the time; the domain never reads
   it, every command takes `now`.
 
@@ -41,9 +49,31 @@
   `OUT_OF_SERVICE` or `AWAITING_INSPECTION` and is cleared when the unit goes out of service and when it returns;
   every effective command adds one to the version; every refused command changes nothing and raises nothing. The
   transitions are in ADR 0002; any other command is `ErrIllegalTransition` (`ErrAlreadyOutOfService` and
-  `ErrNotOutOfService` match it too). The sign-on, sign-off, inspection and defect-report transitions arrive with
-  the session and inspection aggregates and are refused until then.
-- `Snapshot` / `RestoreType` / `RestoreUnit` round-trip both; a restore re-checks every invariant and a broken record
+  `ErrNotOutOfService` match it too). `SignOn` (from `AVAILABLE`, or from `AWAITING_INSPECTION` only while the gate is
+  off), `SignOff` and `ReportDefect` (from `IN_USE`) and `TakeOutOfService` from `IN_USE` are there; the unit cannot see
+  its session, so the session package performs the ones that leave `IN_USE` together with ending the session. The
+  inspection transitions arrive with the inspection aggregate and are refused until then.
+- **Session** (`internal/domain/session`, `SignOn`, `Decide`, `Session.SignOff`, `Session.End`, `TakeOutOfService`,
+  `ReportDefect`): ACTIVE exactly while its unit is `IN_USE`; version 1 while active, 2 once ended; ended exactly once,
+  at or after the start, with one reason, then immutable (ending it again answers false and raises nothing); the grants
+  and limits are the type's at sign-on and always hold `equip:<type code>`. `Decide` is a pure function of facts
+  (unit, type, policy, the active session on the unit, the associate's active session, the licence standing) and the
+  time; the first condition that holds decides: unit unknown, out of service, in use by another associate (by this one
+  the existing session is the answer), charging, awaiting inspection with the gate on, the associate signed on to
+  another unit, licence (missing, expired, not yet valid), no fresh pass. Malformed ids are refused first; facts that
+  contradict each other are `ErrInconsistentFacts`, not a refusal. `TakeOutOfService` and `ReportDefect` end the
+  active session with `UNIT_OUT_OF_SERVICE` and take the unit out of service in one step. `ReasonForLicence` maps a
+  verdict to the reason a licence ends a session. See ADR 0004.
+- **Policy** (`internal/domain/policy`, `Default`, `Change`): invalid hours are `ErrInvalidPolicy` and come before the
+  guard, turning `licence_check` on while the feed has never delivered is `ErrLicenceFeedNotLive` (the application
+  supplies the boolean), equal settings are no change (no version), any other change adds one to the version. See ADR
+  0005.
+- **Standing** (`internal/domain/licence`, `Apply`, `Decide`): the highest version wins, an equal or lower version is
+  ignored, a revoke of an unseen key is a tombstone, a higher grant after a revoke grants again, a revoke drops the
+  window, so any order and any redelivery of the events of one key leaves the same standing. No row or a revoked row
+  is `MISSING`; a start after now is `NOT_YET_VALID`; an end at or before now is `EXPIRED`. Versions must be distinct
+  per key (the producer's counter is monotonic across both events).
+- `Snapshot` / `RestoreType` / `RestoreUnit` / `session.Restore` / `policy.Restore` / `licence.Restore` round-trip all; a restore re-checks every invariant and a broken record
   is `ErrInvalidSnapshot` wrapping the cause.
 
 ## Domain events
@@ -54,6 +84,13 @@
 - `AvailabilityChanged` (`UnitID, Site, UnitCode, TypeCode, Status, PreviousStatus, Reason, Version, OccurredAt`):
   raised on every status change; `Status` and `Version` are those AFTER the command; `Reason` is set exactly while
   `Status` is `OUT_OF_SERVICE`.
+
+- `SignedOn` (`SessionID, UnitID, Site, UnitCode, TypeCode, AssociateID, StationID, Capabilities, Limits, StartedAt,
+  LicenceChecked, InspectionChecked, UnitStatus, Version`): raised by a new session; `StationID` and `Limits` are
+  omitted when absent when encoded; the key is `UnitID`.
+- `SignedOff` (`SessionID, UnitID, Site, UnitCode, TypeCode, AssociateID, StationID, EndedAt, Reason, UnitStatus,
+  Version`): raised when a session ends; `UnitStatus` is the unit's status after (`OUT_OF_SERVICE` for
+  `UNIT_OUT_OF_SERVICE`, `AVAILABLE` otherwise). The caller publishes the session's events before the unit's.
 
 ## Key use cases (internal/application/usecases)
 

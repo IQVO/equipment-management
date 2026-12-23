@@ -81,10 +81,12 @@ part of the model owns the command.
 | `AVAILABLE` | start charging | `CHARGING` | unit |
 | `CHARGING` | end charging | `AVAILABLE` | unit |
 
-14. **What the domain refuses today.** The unit implements the rows it owns. The rows owned by the inspection and
-    the session need a session or an inspection record and arrive with them; until then a unit refuses them as
-    illegal transitions, and a unit in `IN_USE` can only be restored from storage. Taking a unit out of service
-    while it is `IN_USE` is refused for the same reason.
+14. **What the domain refuses today.** The unit implements the rows it owns. The rows owned by the inspection need
+    an inspection record and arrive with it; until then a unit refuses them as illegal transitions. The rows owned by
+    the session (sign-on, sign-off, defect report, and taking a unit out of service while it is `IN_USE`) arrived
+    with [ADR 0004](./0004-equipment-sessions-refusals-lock-order-and-timers.md): the unit implements them and the
+    session package performs the ones that leave `IN_USE` together with the end of the session. Sign-on from
+    `AWAITING_INSPECTION` is a legal transition only while the site's gate is off.
 15. **Two refusals have names.** `ErrAlreadyOutOfService` and `ErrNotOutOfService` are illegal transitions that
     say which way the refusal went, so the REST layer can map them to their own problem types. Both match
     `ErrIllegalTransition` under `errors.Is`.
@@ -117,8 +119,8 @@ part of the model owns the command.
 
 - The domain is pure Go in `internal/domain/shared` (the codes, ids, version and `Clock`) and
   `internal/domain/equipment`; the use cases, persistence, REST and event encoding follow in later work.
-- The status enum is complete today, but the inspection and session transitions are not callable until their
-  aggregates exist; a restored `IN_USE` unit is how the model test covers those rows.
+- The status enum is complete today, but the inspection transitions are not callable until the inspection
+  aggregate exists. The session transitions are callable (ADR 0004).
 - Because a type may not list another type's `equip:` capability, a type cannot be made to look like another type
   to a station that matches on `equip:`.
 - A type that has units cannot change class, so a mistake in a class is fixed by a new type and a new unit, not by
