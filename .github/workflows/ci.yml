@@ -498,7 +498,7 @@ jobs:
   # ============================================================
   # One verdict over every job that guards a merge or a publish. The publish jobs depend on this
   # job alone, so a new sensor is added to `needs` here once and the publish gate follows.
-  # A job that did not run by design (helm-lint, spec-breaking and trivy-scan are PR-only)
+  # A job that did not run by design (spec-breaking and trivy-scan are PR-only)
   # counts as passed; a failed or cancelled one fails the gate with a line naming it. `if:
   # always()` is what makes the gate report instead of being skipped when a sensor is red.
   # The scheduled jobs (scheduled.yml) are not part of it: they report through `harness:red`.
