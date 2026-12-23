@@ -1,0 +1,69 @@
+// Package usecases is the application layer of equipment types, units and pre-use inspections: one Service whose
+// methods are the commands and queries. Every command reads the clock once, runs inside one unit of work, loads the
+// aggregate under lock, calls the aggregate, saves it with the version it loaded and appends the events the
+// aggregate raised, in the same unit of work. A command the aggregate refuses saves nothing and appends nothing.
+// Queries return views, never domain types. The sessions, the site policy and the licence copy come in a later
+// change; this one only reads the policy.
+package usecases
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/claudioed/equipment-management/internal/application/ports"
+	"github.com/claudioed/equipment-management/internal/domain/policy"
+	"github.com/claudioed/equipment-management/internal/domain/shared"
+)
+
+// Deps are the ports a Service drives.
+type Deps struct {
+	Types       ports.TypeRepo
+	Units       ports.UnitRepo
+	Templates   ports.TemplateRepo
+	Inspections ports.InspectionRepo
+	Policies    ports.PolicyRepo
+	UoW         ports.UnitOfWork
+	Clock       ports.Clock
+	Ids         ports.IDGenerator
+	Events      ports.EventSink
+}
+
+// Service holds the use cases.
+type Service struct{ d Deps }
+
+// NewService returns a Service over the ports.
+func NewService(d Deps) *Service { return &Service{d: d} }
+
+// inUnit reads the clock once and runs fn inside one unit of work with that time.
+func (s *Service) inUnit(ctx context.Context, fn func(ctx context.Context, now time.Time) error) error {
+	now := s.d.Clock.Now()
+	return s.d.UoW.Do(ctx, func(ctx context.Context) error { return fn(ctx, now) })
+}
+
+// policyOf returns the policy of the site: the stored one, or the default of a site that never stored one.
+func (s *Service) policyOf(ctx context.Context, site shared.SiteCode) (*policy.Policy, error) {
+	p, err := s.d.Policies.Get(ctx, site)
+	if errors.Is(err, ports.ErrNotFound) {
+		return policy.Default(site)
+	}
+	return p, err
+}
+
+// eventsOf converts the events an aggregate raised to the outbox's type.
+func eventsOf[E ports.Event](evs []E) []ports.Event {
+	out := make([]ports.Event, len(evs))
+	for i, e := range evs {
+		out[i] = e
+	}
+	return out
+}
+
+// notFound adds what was asked for to a ports.ErrNotFound; any other error passes through.
+func notFound(err error, what string) error {
+	if errors.Is(err, ports.ErrNotFound) {
+		return fmt.Errorf("%s: %w", what, ports.ErrNotFound)
+	}
+	return err
+}
