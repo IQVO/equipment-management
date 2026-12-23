@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.claude/settings.local.json
+/api
+/mcp
+/projector
+coverage.out
+coverage.html
+*.test
+*.prof
+**/testdata/rapid/
