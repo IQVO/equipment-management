@@ -204,7 +204,7 @@ func TestCapabilityParts(t *testing.T) {
 }
 
 func TestErrorsAreDistinct(t *testing.T) {
-	all := []error{shared.ErrInvalidSiteCode, shared.ErrInvalidAssociateID, shared.ErrInvalidQualificationName, shared.ErrInvalidUnitCode,
+	all := []error{shared.ErrInvalidSiteCode, shared.ErrInvalidAssociateID, shared.ErrInvalidStationID, shared.ErrInvalidQualificationName, shared.ErrInvalidUnitCode,
 		shared.ErrInvalidTypeCode, shared.ErrInvalidTemplateID, shared.ErrInvalidCapability, shared.ErrInvalidUnitID, shared.ErrInvalidSessionID, shared.ErrInvalidInspectionID}
 	for i, a := range all {
 		if a.Error() == "" {
@@ -214,6 +214,31 @@ func TestErrorsAreDistinct(t *testing.T) {
 			if i != j && (errors.Is(a, b) || a.Error() == b.Error()) {
 				t.Errorf("errors %d and %d are not distinct: %v / %v", i, j, a, b)
 			}
+		}
+	}
+}
+
+func TestNewStationID(t *testing.T) {
+	for _, c := range tokenCases(shared.MaxStationIDLength) {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := shared.NewStationID(c.in)
+			if c.want == "" {
+				if !errors.Is(err, shared.ErrInvalidStationID) || got != "" {
+					t.Fatalf("NewStationID(%q) = %q, %v; want ErrInvalidStationID", c.in, got, err)
+				}
+				return
+			}
+			if err != nil || got.String() != c.want || !got.Valid() {
+				t.Fatalf("NewStationID(%q) = %q, %v; want %q", c.in, got, err, c.want)
+			}
+		})
+	}
+}
+
+func TestStationIDValidIsStrict(t *testing.T) {
+	for in, want := range map[string]bool{"PACK-04": true, " a": false, "a ": false, "": false, "a\x01": false, strings.Repeat("a", 65): false, strings.Repeat("a", 64): true} {
+		if got := shared.StationID(in).Valid(); got != want {
+			t.Errorf("StationID(%q).Valid() = %v, want %v", in, got, want)
 		}
 	}
 }
