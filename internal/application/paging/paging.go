@@ -32,7 +32,7 @@ func Limit(requested int) (int, error) {
 	if requested == 0 {
 		return DefaultLimit, nil
 	}
-	if requested < 0 || requested > MaxLimit {
+	if requested < 1 || requested > MaxLimit {
 		return 0, ErrInvalidLimit
 	}
 	return requested, nil
