@@ -34,7 +34,7 @@ unleash:
     # with "99" and exits 10 with 99.
     #
     # Measured 2026-12-22 under the heavy lock (`make mutation`, one run per package): shared killed 58 of 58
-    # mutants and equipment 63 of 63, so efficacy and mutant coverage were both 100.00% and the gates sit one
-    # below the measurement. Never lower them.
+    # mutants, equipment 63 of 63 and inspection 76 of 76, so efficacy and mutant coverage were all 100.00% and
+    # the gates sit one below the measurement. Never lower them.
     efficacy: 99
     mutant-coverage: 99
