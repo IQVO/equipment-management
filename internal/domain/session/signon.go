@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/claudioed/equipment-management/internal/domain/equipment"
+	"github.com/claudioed/equipment-management/internal/domain/inspection"
 	"github.com/claudioed/equipment-management/internal/domain/licence"
 	"github.com/claudioed/equipment-management/internal/domain/policy"
 	"github.com/claudioed/equipment-management/internal/domain/shared"
@@ -190,8 +191,8 @@ func (f SignOnFacts) checkLicence(now time.Time) (bool, error) {
 	return true, nil
 }
 
-// checkInspection reports whether the pass was checked and fresh; it refuses when it is not. A pass is fresh
-// strictly before its instant plus the site's validity: the same rule as the inspection's freshness.
+// checkInspection reports whether the pass was checked and fresh; it refuses when it is not. Freshness is the
+// inspection package's rule: strictly before the pass plus the site's validity.
 func (f SignOnFacts) checkInspection(now time.Time) (bool, error) {
 	if !f.Policy.PreUseGate() || !f.Type.RequiresPreUseCheck() {
 		return false, nil
@@ -200,8 +201,8 @@ func (f SignOnFacts) checkInspection(now time.Time) (bool, error) {
 	if !has {
 		return false, &InspectionRequired{}
 	}
-	until := pass.Add(f.Policy.InspectionValidity())
-	if !now.Before(until) {
+	if !inspection.Fresh(&pass, now, f.Policy.InspectionValidityHours()) {
+		until, _ := inspection.ValidUntil(&pass, f.Policy.InspectionValidityHours())
 		return false, &InspectionRequired{HasPass: true, ValidUntil: until}
 	}
 	return true, nil

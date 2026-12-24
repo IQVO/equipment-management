@@ -13,15 +13,19 @@ import (
 )
 
 var (
-	_ ports.TypeRepo       = memory.NewStore().Types()
-	_ ports.UnitRepo       = memory.NewStore().Units()
-	_ ports.TemplateRepo   = memory.NewStore().Templates()
-	_ ports.InspectionRepo = memory.NewStore().Inspections()
-	_ ports.PolicyRepo     = memory.NewStore().Policies()
-	_ ports.UnitOfWork     = memory.NewStore()
-	_ ports.EventSink      = memory.NewStore()
-	_ ports.Clock          = memory.NewFixedClock(time.Time{})
-	_ ports.IDGenerator    = memory.NewSeqIds()
+	_ ports.TypeRepo        = memory.NewStore().Types()
+	_ ports.UnitRepo        = memory.NewStore().Units()
+	_ ports.TemplateRepo    = memory.NewStore().Templates()
+	_ ports.InspectionRepo  = memory.NewStore().Inspections()
+	_ ports.PolicyRepo      = memory.NewStore().Policies()
+	_ ports.SessionRepo     = memory.NewStore().Sessions()
+	_ ports.LicenceRepo     = memory.NewStore().Licences()
+	_ ports.LicenceFeed     = memory.NewStore().Feed()
+	_ ports.ProcessedEvents = memory.NewStore().Processed()
+	_ ports.UnitOfWork      = memory.NewStore()
+	_ ports.EventSink       = memory.NewStore()
+	_ ports.Clock           = memory.NewFixedClock(time.Time{})
+	_ ports.IDGenerator     = memory.NewSeqIds()
 )
 
 func TestFixedClockMovesOnlyWhenTold(t *testing.T) {
@@ -38,6 +42,19 @@ func TestFixedClockMovesOnlyWhenTold(t *testing.T) {
 	c.Set(start)
 	if !c.Now().Equal(start) {
 		t.Fatalf("after Set, Now() = %v", c.Now())
+	}
+}
+
+// Session ids count apart from the other kinds, are valid and predictable.
+func TestSeqSessionIDsAreValidDistinctAndPredictable(t *testing.T) {
+	g := memory.NewSeqIds()
+	u1, i1 := g.NewUnitID(), g.NewInspectionID()
+	s1, s2 := g.NewSessionID(), g.NewSessionID()
+	if s1 != memory.SeqSessionID(1) || s2 != memory.SeqSessionID(2) || g.MintedSessions() != 2 {
+		t.Fatalf("session ids = %s, %s, minted %d", s1, s2, g.MintedSessions())
+	}
+	if !s1.Valid() || s1.String() == i1.String() || s1.String() == u1.String() {
+		t.Fatalf("a session id must be valid and differ from the other kinds: %s", s1)
 	}
 }
 

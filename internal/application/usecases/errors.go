@@ -33,4 +33,11 @@ var (
 	// ErrInconsistentData is returned when what is stored contradicts itself: a unit whose type, or a type whose
 	// pinned checklist, does not exist. It is a failure of this service, not of the request, and has no slug.
 	ErrInconsistentData = errors.New("stored data contradicts itself")
+	// ErrInvalidReasonCode is returned when a session is ended for a reason the command does not take: a person may
+	// name OPERATOR or SUPERVISOR when signing off, the forced end takes SESSION_EXPIRED, LICENCE_REVOKED or
+	// LICENCE_EXPIRED, and UNIT_OUT_OF_SERVICE belongs to taking the unit out of service.
+	ErrInvalidReasonCode = errors.New("the session end reason is not one this command accepts")
+	// ErrNoActiveSession is returned when a unit has no active session. It is a not-found too (errors.Is matches
+	// ports.ErrNotFound) and retryable: someone may sign on.
+	ErrNoActiveSession = fmt.Errorf("the unit has no active session: %w", ports.ErrNotFound)
 )

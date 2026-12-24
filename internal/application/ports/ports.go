@@ -13,7 +13,9 @@ import (
 	"github.com/claudioed/equipment-management/internal/application/repository"
 	"github.com/claudioed/equipment-management/internal/domain/equipment"
 	"github.com/claudioed/equipment-management/internal/domain/inspection"
+	"github.com/claudioed/equipment-management/internal/domain/licence"
 	"github.com/claudioed/equipment-management/internal/domain/policy"
+	"github.com/claudioed/equipment-management/internal/domain/session"
 	"github.com/claudioed/equipment-management/internal/domain/shared"
 )
 
@@ -100,6 +102,71 @@ type PolicyRepo interface {
 	Save(ctx context.Context, p *policy.Policy, expectedVersion int64) error
 }
 
+// SessionRepo persists Session aggregates by id. At most one ACTIVE session exists per unit and per associate: the
+// store enforces both as the backstop of the sign-on's decision. Inside a UnitOfWork it joins the transaction
+// carried in ctx.
+type SessionRepo interface {
+	// Save inserts the session when expectedVersion is 0, else updates it only when the stored version is
+	// expectedVersion. A stale version, or an insert of an id that exists, is repository.ErrConcurrentUpdate. An
+	// insert of an ACTIVE session for a unit that has one is repository.ErrUnitHasActiveSession, and for an
+	// associate who has one repository.ErrAssociateHasActiveSession (the unit is checked first). Pending events
+	// are not saved.
+	Save(ctx context.Context, s *session.Session, expectedVersion int64) error
+	// Get returns the session, or ErrNotFound.
+	Get(ctx context.Context, id shared.SessionID) (*session.Session, error)
+	// GetForUpdate is Get with a row lock held until the unit of work ends.
+	GetForUpdate(ctx context.Context, id shared.SessionID) (*session.Session, error)
+	// ActiveByUnit returns the ACTIVE session on the unit, or ErrNotFound.
+	ActiveByUnit(ctx context.Context, unit shared.UnitID) (*session.Session, error)
+	// ActiveByUnitForUpdate is ActiveByUnit with a row lock held until the unit of work ends.
+	ActiveByUnitForUpdate(ctx context.Context, unit shared.UnitID) (*session.Session, error)
+	// ActiveByAssociate returns the ACTIVE session of the associate, on whichever unit, or ErrNotFound.
+	ActiveByAssociate(ctx context.Context, associate shared.AssociateID) (*session.Session, error)
+	// List returns at most f.Limit sessions of f.Site matching the filter, newest first, strictly after f.After.
+	// A non-positive limit or no site is repository.ErrInvalidFilter.
+	List(ctx context.Context, f repository.SessionFilter) ([]*session.Session, error)
+	// ListActive returns at most f.Limit ACTIVE sessions of f.Site that started at or before f.StartedAtOrBefore,
+	// oldest first. A non-positive limit or no site is repository.ErrInvalidFilter.
+	ListActive(ctx context.Context, f repository.ActiveFilter) ([]*session.Session, error)
+	// ActiveSites returns the sites that have at least one ACTIVE session, in ascending bytewise order.
+	ActiveSites(ctx context.Context) ([]shared.SiteCode, error)
+}
+
+// LicenceRepo persists the local copy of the licences, one standing per (associate, qualification). The version of a
+// standing is the producer's, not a counter this store keeps. Inside a UnitOfWork it joins the transaction carried
+// in ctx.
+type LicenceRepo interface {
+	// Get returns the standing, or ErrNotFound.
+	Get(ctx context.Context, a shared.AssociateID, q shared.QualificationName) (*licence.Standing, error)
+	// GetForShare is Get with a share lock held until the unit of work ends: a sign-on reads the licence without
+	// letting a revoke commit between its read and its own commit. A key with no row has nothing to lock; a store
+	// that locks gaps may.
+	GetForShare(ctx context.Context, a shared.AssociateID, q shared.QualificationName) (*licence.Standing, error)
+	// GetForUpdate is Get with a row lock held until the unit of work ends: the application of a grant or a revoke.
+	GetForUpdate(ctx context.Context, a shared.AssociateID, q shared.QualificationName) (*licence.Standing, error)
+	// Save inserts the standing when expectedVersion is 0, else replaces it only when the stored version is
+	// expectedVersion. A stale version, or an insert over a key that has a row, is repository.ErrConcurrentUpdate.
+	Save(ctx context.Context, s *licence.Standing, expectedVersion int64) error
+}
+
+// LicenceFeed is what this context knows about the licence feed as a whole: whether it ever delivered. There is one
+// feed, so one record.
+type LicenceFeed interface {
+	// LastAppliedAt returns when the feed last changed the copy, and false when it never has.
+	LastAppliedAt(ctx context.Context) (time.Time, bool, error)
+	// RecordApplied notes that the feed changed the copy at the instant. It only moves forward: an earlier instant
+	// than the stored one leaves it as it is.
+	RecordApplied(ctx context.Context, at time.Time) error
+}
+
+// ProcessedEvents remembers which consumed events were applied, so a redelivered one is applied once. The consumer
+// of a later change claims inside the same unit of work as the effect.
+type ProcessedEvents interface {
+	// Claim records the event id and reports whether it was new. A second claim of an id answers false, and
+	// the claim of an id commits or rolls back with the unit of work it was made in.
+	Claim(ctx context.Context, eventID string, at time.Time) (first bool, err error)
+}
+
 // UnitOfWork runs fn as ONE atomic unit: every port call fn makes with the ctx it is handed commits together when
 // fn returns nil, or rolls back together (saved rows and appended events) when fn returns an error or panics. The
 // error fn returns is returned unchanged; a panic goes on to the caller after the rollback.
@@ -116,6 +183,7 @@ type Clock interface {
 type IDGenerator interface {
 	NewUnitID() shared.UnitID
 	NewInspectionID() shared.InspectionID
+	NewSessionID() shared.SessionID
 }
 
 // EventSink is the outbox port: it takes the domain events an aggregate raised. The use cases call it inside the

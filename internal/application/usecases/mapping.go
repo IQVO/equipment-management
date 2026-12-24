@@ -6,6 +6,8 @@ import (
 	"github.com/claudioed/equipment-management/internal/application/views"
 	"github.com/claudioed/equipment-management/internal/domain/equipment"
 	"github.com/claudioed/equipment-management/internal/domain/inspection"
+	"github.com/claudioed/equipment-management/internal/domain/policy"
+	"github.com/claudioed/equipment-management/internal/domain/session"
 )
 
 func toTypeView(t *equipment.Type) views.TypeView {
@@ -78,4 +80,33 @@ func instantPtr(t time.Time) *time.Time {
 		return nil
 	}
 	return &t
+}
+
+func toSessionView(s *session.Session) views.SessionView {
+	caps := make([]string, 0, len(s.Capabilities()))
+	for _, c := range s.Capabilities() {
+		caps = append(caps, c.String())
+	}
+	station, _ := s.Station()
+	v := views.SessionView{
+		ID: s.ID().String(), UnitID: s.UnitID().String(), Site: s.Site().String(), UnitCode: s.UnitCode().String(), TypeCode: s.TypeCode().String(),
+		AssociateID: s.Associate().String(), StationID: station.String(), Capabilities: caps,
+		Limits: views.LimitsView{MaxLoadKg: s.Limits().MaxLoadKg, Positions: s.Limits().Positions}, Status: string(s.Status()), StartedAt: s.StartedAt(),
+		Version: int64(s.Version()),
+	}
+	if at, ended := s.EndedAt(); ended {
+		v.EndedAt = &at
+	}
+	if reason, ended := s.EndedReason(); ended {
+		v.EndedReason = string(reason)
+	}
+	return v
+}
+
+func toPolicyView(p *policy.Policy) views.PolicyView {
+	set := p.Settings()
+	return views.PolicyView{
+		Site: p.Site().String(), LicenceCheck: set.LicenceCheck, PreUseGate: set.PreUseGate, InspectionValidityHours: set.InspectionValidityHours,
+		SessionMaxHours: set.SessionMaxHours, Version: int64(p.Version()),
+	}
 }

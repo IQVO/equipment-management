@@ -14,7 +14,7 @@
 | `internal/domain/equipment` (Type) | A aggregate | `TestPropTypeAgainstAModel` | a pool of labelled definitions (same meaning, other meaning, invalid) and the version | invalid definitions, a changed code, a changed class while units exist, an unchanged definition | `TestPropTypeModelCoverage`: invalid, has-units, no-change and changed were all reached |
 | `internal/domain/inspection` (Evaluate) | A pure decision function | `TestPropEvaluateAgainstAReference` | a reference written from the rules: it classifies each answer once, finds the first offender of each kind of mistake and picks the first applicable refusal in the documented order | every kind of mistake, alone and together; answers that are not codes, unknown keys (including the empty one), N/A where not allowed, a required item with no answer | `TestPropEvaluateModelCoverage`: PASS, FAIL, advisory, several failed items and each of the four refusals were reached (up to five rounds, since a rare kind can miss one) |
 | `internal/domain/inspection` (Fresh) | A pure decision function | `TestPropFreshAgainstIntegerArithmetic` | a reference in integer nanoseconds with the window 1..24 | hours outside 1..24, `now` within two nanoseconds of the limit | the generator draws near-the-limit instants on purpose |
-| `internal/application/usecases` | A application service | `TestPropServiceAgainstAReferenceModel` | plain values written from the design: types by code with a variant and a version, units by site and code with status, version, pass and out-of-service reason, the published checklist versions, each site's gate and window, the clock, and the events and the slug each command must give; the order of refusals is the design's table written again as data | every command from every state: a type defined twice, redefined with a stale version, with units, unchanged or pinning an unpublished checklist; a unit registered for a missing type or twice; an invalid reason; a unit taken out of service twice or while in use; an inspection of a unit that is out of service, in use or charging, of a type with no check, against a stale version, with each kind of bad answers or no associate; a gap in the checklist versions | `TestPropServiceModelCoverage`: every command ran accepted and refused, each refusal the design names was reached, gate and session stand-ins ran (up to six rounds, since a rare refusal can miss one) |
+| `internal/application/usecases` | A application service | `TestPropServiceAgainstAReferenceModel` | plain values written from the design: types by code with a variant and a version, units by site and code with status, version, pass and out-of-service reason, the published checklist versions, each site's policy (gate, window, licence check, cap, version), the sessions in the order they were made, the licence copy by key, whether the feed delivered, the clock, and the events and the slug each command must give; the order of sign-on refusals is the design's table written again as code | every command from every state: a type defined twice, redefined with a stale version, with units, unchanged or pinning an unpublished checklist; a unit registered for a missing type or twice; a unit taken out of service while in use (the session ends); an inspection of a unit that is out of service, in use or charging; a gap in the checklist versions; a sign-on to every kind of unit by every kind of associate with and without a licence and a pass; a sign-off or forced end with each reason, of an active and of an ended session; a defect; a policy change with a stale version, bad hours and the licence check before the feed delivered; a grant or revoke of any version, window and order, aimed at a session in progress; a sweep with several limits | `TestPropServiceModelCoverage`: every command ran accepted and refused, each refusal the design names was reached, and each way a session ends (up to twelve rounds, since a rare refusal can miss one) |
 | `internal/domain/shared` | B value objects | `TestPropCodeParsersAgreeWithTheirRegexp`, `TestPropOpaqueTokensAreTrimmedAndBounded`, `TestPropIDsAgreeWithTheUUIDv7Regexp` | a regexp or a naive oracle per parser | inputs drawn from an alphabet of near misses | the generators draw accepted and refused inputs |
 
 The use case model checks, after every command, that every type, unit and inspection count the service reports is the
@@ -22,7 +22,11 @@ model's (status, version, pass and the instant it stops covering a sign-on, out-
 the list of units of each site), and that the inspection a command returned says the right result and, only on a pass,
 the right end of its window. `TestAFailingStoreFailsTheCommandWholeAtEveryStep` is its companion: it fails the first,
 second, third port call of every use case and checks that the command answered the store's error, appended nothing and
-could run again from the same state. The repository contract suite (`internal/testing/repocontract`) is the property
+could run again from the same state; `TestAFailingStoreFailsASessionCommandWholeAtEveryStep` does the same for the
+sessions, the policy, the licence copy and the sweep, and `TestTheSweepCountsWhatItCouldNotEnd` for a pass that loses a
+candidate. The model test also checks every session after every step (status, version, reason, instants), that a
+session is active exactly while its unit is in use, the lists, each site's policy, the licence copy and whether the feed
+delivered. The repository contract suite (`internal/testing/repocontract`) is the property
 list of every adapter of a port.
 
 The unit model test also checks, after every command, that `Restore(Snapshot(unit))` equals the unit and that
@@ -74,8 +78,12 @@ for one key are not a case the producer can send.
 
 - The inspection has no state machine of its own: it is a record with no command, so its tests are the decision
   functions above, the snapshot round trip and the immutability tests.
-- The use cases for sessions, the site policy and the licence copy do not exist yet; each gets its own model test with
-  its change (the use case model below covers types, units, checklists and inspections).
+- The service model checks, after every step, every session, the lists, the policy of each site, the licence copy, the
+  feed, and that every unit of work took its locks in the order of ADR 0004 (licence copy, unit, session), as the twin
+  records them. A real database can still deadlock where the twin cannot (it holds the whole store for a unit of work);
+  that is the persistence change's integration test, over the same order.
+- The session model of the use cases fails each port call in turn only in the example fault test, not inside the model:
+  a fault in the model run would leave the reference unable to follow.
 - `session.SignOn` returns the error of the unit's own `SignOn` if it ever refused after the decision allowed the
   sign-on; the decision guarantees it cannot, so that one statement is not reached by any test.
 

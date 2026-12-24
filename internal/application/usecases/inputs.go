@@ -1,6 +1,8 @@
 package usecases
 
 import (
+	"time"
+
 	"github.com/claudioed/equipment-management/internal/domain/equipment"
 	"github.com/claudioed/equipment-management/internal/domain/inspection"
 	"github.com/claudioed/equipment-management/internal/domain/shared"
@@ -100,4 +102,52 @@ type ListInspectionsQuery struct {
 	UnitCode string
 	Limit    int
 	Cursor   string
+}
+
+// SignOnInput is an associate signing on to a unit; the station is optional.
+type SignOnInput struct {
+	Site        string
+	UnitCode    string
+	AssociateID string
+	StationID   string
+}
+
+// ListSessionsQuery selects a page of the sessions of one site, newest first, optionally of one status (ACTIVE or
+// ENDED), one associate or one unit.
+type ListSessionsQuery struct {
+	Site        string
+	Status      string
+	AssociateID string
+	UnitCode    string
+	Limit       int
+	Cursor      string
+}
+
+// ChangePolicyInput is the settings a site chooses and the version of its policy the caller read (0 for a site that
+// stored none).
+type ChangePolicyInput struct {
+	Site                    string
+	LicenceCheck            bool
+	PreUseGate              bool
+	InspectionValidityHours int
+	SessionMaxHours         int
+	ExpectedVersion         int64
+}
+
+// GrantInput is a grant of a qualification as the licence feed delivers it; a zero ValidUntil is no end. Version is
+// the producer's, monotonic per associate and qualification across grants and revokes.
+type GrantInput struct {
+	AssociateID   string
+	Qualification string
+	ValidFrom     time.Time
+	ValidUntil    time.Time
+	Version       int64
+}
+
+// RevokeInput is a revoke of a qualification, effective At.
+type RevokeInput struct {
+	AssociateID   string
+	Qualification string
+	At            time.Time
+	Version       int64
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/claudioed/equipment-management/internal/domain/equipment"
+	"github.com/claudioed/equipment-management/internal/domain/session"
 	"github.com/claudioed/equipment-management/internal/domain/shared"
 )
 
@@ -17,6 +18,12 @@ var (
 	// ErrUnitAlreadyRegistered is returned when a unit is inserted with the natural key (site, unit code) of a unit
 	// that exists. The key is held for ever: units are never deleted.
 	ErrUnitAlreadyRegistered = errors.New("a unit with that site and unit code is already registered")
+	// ErrUnitHasActiveSession is returned when an ACTIVE session is inserted for a unit that has one: the store's
+	// backstop for two sign-ons racing for one unit (a partial unique index on active sessions in a database).
+	ErrUnitHasActiveSession = errors.New("the unit already has an active session")
+	// ErrAssociateHasActiveSession is returned when an ACTIVE session is inserted for an associate who has one: the
+	// backstop for one associate signing on to two units at once.
+	ErrAssociateHasActiveSession = errors.New("the associate already has an active session")
 	// ErrInvalidFilter is returned by a listing the adapter cannot serve: a non-positive limit.
 	ErrInvalidFilter = errors.New("the filter cannot be served")
 )
@@ -53,4 +60,31 @@ type InspectionFilter struct {
 type InspectionAfter struct {
 	RecordedAt time.Time
 	ID         shared.InspectionID
+}
+
+// SessionFilter selects the sessions of one site, newest first: ordered by start descending and then by id
+// descending, strictly after After. A zero field narrows nothing, except Site, which must be set, and Limit, which
+// must be positive.
+type SessionFilter struct {
+	Site      shared.SiteCode
+	Status    session.Status
+	Associate shared.AssociateID
+	UnitID    shared.UnitID
+	Limit     int
+	After     *SessionAfter
+}
+
+// SessionAfter is the keyset position a page of sessions starts after: the sort key of the last row of the
+// previous page.
+type SessionAfter struct {
+	StartedAt time.Time
+	ID        shared.SessionID
+}
+
+// ActiveFilter selects the ACTIVE sessions of one site that started at or before StartedAtOrBefore, oldest first
+// (start ascending, then id ascending): the candidates of a sweep. Site must be set and Limit positive.
+type ActiveFilter struct {
+	Site              shared.SiteCode
+	StartedAtOrBefore time.Time
+	Limit             int
 }

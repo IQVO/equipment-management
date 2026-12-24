@@ -17,6 +17,8 @@ import (
 	"github.com/claudioed/equipment-management/internal/application/ports"
 	"github.com/claudioed/equipment-management/internal/domain/equipment"
 	"github.com/claudioed/equipment-management/internal/domain/inspection"
+	"github.com/claudioed/equipment-management/internal/domain/policy"
+	"github.com/claudioed/equipment-management/internal/domain/session"
 	"github.com/claudioed/equipment-management/internal/domain/shared"
 )
 
@@ -27,6 +29,10 @@ type Env struct {
 	Templates   ports.TemplateRepo
 	Inspections ports.InspectionRepo
 	Policies    ports.PolicyRepo
+	Sessions    ports.SessionRepo
+	Licences    ports.LicenceRepo
+	Feed        ports.LicenceFeed
+	Processed   ports.ProcessedEvents
 	UoW         ports.UnitOfWork
 	Events      ports.EventSink
 	// Recorded returns the names of the events appended and committed so far, in order.
@@ -44,6 +50,11 @@ func Run(t *testing.T, f Factory) {
 	RunTemplateRepoContract(t, f)
 	RunInspectionRepoContract(t, f)
 	RunPolicyRepoContract(t, f)
+	RunSessionRepoContract(t, f)
+	RunSessionListContract(t, f)
+	RunSessionRaceContract(t, f)
+	RunLicenceRepoContract(t, f)
+	RunProcessedEventsContract(t, f)
 	RunUnitOfWorkContract(t, f)
 	RunConcurrencyContract(t, f)
 }
@@ -116,4 +127,38 @@ func record(t *testing.T, n int, unitN int, at time.Time) *inspection.PreUseInsp
 	})
 	must(t, err)
 	return i
+}
+
+func sessionID(n int) shared.SessionID {
+	return shared.SessionID(fmt.Sprintf("0194f3c2-7b1a-7c3e-ba5d-%012x", n))
+}
+
+// signedOn signs the associate on to unit unitN (code "U-<unitN>", an aid at the site, never saved) at the instant,
+// as session sessN, and returns the ACTIVE session with its events pulled.
+func signedOn(t *testing.T, sessN, unitN int, who string, at time.Time) *session.Session {
+	t.Helper()
+	return signedOnAt(t, site, sessN, unitN, who, at)
+}
+
+func signedOnAt(t *testing.T, at shared.SiteCode, sessN, unitN int, who string, now time.Time) *session.Session {
+	t.Helper()
+	ty := aid(t, "cart")
+	u, err := equipment.RegisterUnit(created, unitID(unitN), at, shared.UnitCode(fmt.Sprintf("U-%d", unitN)), ty, false)
+	must(t, err)
+	pol, err := policy.Default(at)
+	must(t, err)
+	s, _, err := session.SignOn(now, sessionID(sessN), session.SignOnFacts{Unit: u, Type: ty, Policy: pol, Associate: shared.AssociateID(who)})
+	must(t, err)
+	s.PullEvents()
+	return s
+}
+
+// ended ends the session at the instant for the reason.
+func ended(t *testing.T, s *session.Session, at time.Time, reason session.Reason) *session.Session {
+	t.Helper()
+	if did, err := s.End(at, reason); err != nil || !did {
+		t.Fatalf("End = %v, %v", did, err)
+	}
+	s.PullEvents()
+	return s
 }

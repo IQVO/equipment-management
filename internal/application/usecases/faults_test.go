@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/claudioed/equipment-management/internal/adapters/outbound/memory"
 	"github.com/claudioed/equipment-management/internal/application/ports"
@@ -11,7 +12,9 @@ import (
 	"github.com/claudioed/equipment-management/internal/application/usecases"
 	"github.com/claudioed/equipment-management/internal/domain/equipment"
 	"github.com/claudioed/equipment-management/internal/domain/inspection"
+	"github.com/claudioed/equipment-management/internal/domain/licence"
 	"github.com/claudioed/equipment-management/internal/domain/policy"
+	"github.com/claudioed/equipment-management/internal/domain/session"
 	"github.com/claudioed/equipment-management/internal/domain/shared"
 )
 
@@ -83,6 +86,20 @@ func (r faultyUnits) Save(ctx context.Context, u *equipment.Unit, v int64) error
 		return err
 	}
 	return r.UnitRepo.Save(ctx, u, v)
+}
+
+func (r faultyUnits) Get(ctx context.Context, id shared.UnitID) (*equipment.Unit, error) {
+	if err := r.inj.hit(); err != nil {
+		return nil, err
+	}
+	return r.UnitRepo.Get(ctx, id)
+}
+
+func (r faultyUnits) GetForUpdate(ctx context.Context, id shared.UnitID) (*equipment.Unit, error) {
+	if err := r.inj.hit(); err != nil {
+		return nil, err
+	}
+	return r.UnitRepo.GetForUpdate(ctx, id)
 }
 
 func (r faultyUnits) GetByKey(ctx context.Context, s shared.SiteCode, c shared.UnitCode) (*equipment.Unit, error) {
@@ -177,6 +194,133 @@ func (r faultyPolicies) Get(ctx context.Context, s shared.SiteCode) (*policy.Pol
 	return r.PolicyRepo.Get(ctx, s)
 }
 
+func (r faultyPolicies) Save(ctx context.Context, p *policy.Policy, v int64) error {
+	if err := r.inj.hit(); err != nil {
+		return err
+	}
+	return r.PolicyRepo.Save(ctx, p, v)
+}
+
+type faultySessions struct {
+	ports.SessionRepo
+	inj *injector
+}
+
+func (r faultySessions) Save(ctx context.Context, s *session.Session, v int64) error {
+	if err := r.inj.hit(); err != nil {
+		return err
+	}
+	return r.SessionRepo.Save(ctx, s, v)
+}
+
+func (r faultySessions) Get(ctx context.Context, id shared.SessionID) (*session.Session, error) {
+	if err := r.inj.hit(); err != nil {
+		return nil, err
+	}
+	return r.SessionRepo.Get(ctx, id)
+}
+
+func (r faultySessions) GetForUpdate(ctx context.Context, id shared.SessionID) (*session.Session, error) {
+	if err := r.inj.hit(); err != nil {
+		return nil, err
+	}
+	return r.SessionRepo.GetForUpdate(ctx, id)
+}
+
+func (r faultySessions) ActiveByUnit(ctx context.Context, u shared.UnitID) (*session.Session, error) {
+	if err := r.inj.hit(); err != nil {
+		return nil, err
+	}
+	return r.SessionRepo.ActiveByUnit(ctx, u)
+}
+
+func (r faultySessions) ActiveByUnitForUpdate(ctx context.Context, u shared.UnitID) (*session.Session, error) {
+	if err := r.inj.hit(); err != nil {
+		return nil, err
+	}
+	return r.SessionRepo.ActiveByUnitForUpdate(ctx, u)
+}
+
+func (r faultySessions) ActiveByAssociate(ctx context.Context, a shared.AssociateID) (*session.Session, error) {
+	if err := r.inj.hit(); err != nil {
+		return nil, err
+	}
+	return r.SessionRepo.ActiveByAssociate(ctx, a)
+}
+
+func (r faultySessions) List(ctx context.Context, f repository.SessionFilter) ([]*session.Session, error) {
+	if err := r.inj.hit(); err != nil {
+		return nil, err
+	}
+	return r.SessionRepo.List(ctx, f)
+}
+
+func (r faultySessions) ListActive(ctx context.Context, f repository.ActiveFilter) ([]*session.Session, error) {
+	if err := r.inj.hit(); err != nil {
+		return nil, err
+	}
+	return r.SessionRepo.ListActive(ctx, f)
+}
+
+func (r faultySessions) ActiveSites(ctx context.Context) ([]shared.SiteCode, error) {
+	if err := r.inj.hit(); err != nil {
+		return nil, err
+	}
+	return r.SessionRepo.ActiveSites(ctx)
+}
+
+type faultyLicences struct {
+	ports.LicenceRepo
+	inj *injector
+}
+
+func (r faultyLicences) Save(ctx context.Context, st *licence.Standing, v int64) error {
+	if err := r.inj.hit(); err != nil {
+		return err
+	}
+	return r.LicenceRepo.Save(ctx, st, v)
+}
+
+func (r faultyLicences) Get(ctx context.Context, a shared.AssociateID, q shared.QualificationName) (*licence.Standing, error) {
+	if err := r.inj.hit(); err != nil {
+		return nil, err
+	}
+	return r.LicenceRepo.Get(ctx, a, q)
+}
+
+func (r faultyLicences) GetForShare(ctx context.Context, a shared.AssociateID, q shared.QualificationName) (*licence.Standing, error) {
+	if err := r.inj.hit(); err != nil {
+		return nil, err
+	}
+	return r.LicenceRepo.GetForShare(ctx, a, q)
+}
+
+func (r faultyLicences) GetForUpdate(ctx context.Context, a shared.AssociateID, q shared.QualificationName) (*licence.Standing, error) {
+	if err := r.inj.hit(); err != nil {
+		return nil, err
+	}
+	return r.LicenceRepo.GetForUpdate(ctx, a, q)
+}
+
+type faultyFeed struct {
+	ports.LicenceFeed
+	inj *injector
+}
+
+func (r faultyFeed) LastAppliedAt(ctx context.Context) (time.Time, bool, error) {
+	if err := r.inj.hit(); err != nil {
+		return time.Time{}, false, err
+	}
+	return r.LicenceFeed.LastAppliedAt(ctx)
+}
+
+func (r faultyFeed) RecordApplied(ctx context.Context, at time.Time) error {
+	if err := r.inj.hit(); err != nil {
+		return err
+	}
+	return r.LicenceFeed.RecordApplied(ctx, at)
+}
+
 type faultySink struct {
 	ports.EventSink
 	inj *injector
@@ -197,7 +341,8 @@ func faulty(t *testing.T) (*fixture, *injector) {
 	s, clock, ids := memory.NewStore(), memory.NewFixedClock(t0), memory.NewSeqIds()
 	svc := usecases.NewService(usecases.Deps{
 		Types: faultyTypes{s.Types(), inj}, Units: faultyUnits{s.Units(), inj}, Templates: faultyTemplates{s.Templates(), inj},
-		Inspections: faultyInspections{s.Inspections(), inj}, Policies: faultyPolicies{s.Policies(), inj}, UoW: s, Clock: clock, Ids: ids,
+		Inspections: faultyInspections{s.Inspections(), inj}, Policies: faultyPolicies{s.Policies(), inj}, Sessions: faultySessions{s.Sessions(), inj},
+		Licences: faultyLicences{s.Licences(), inj}, Feed: faultyFeed{s.Feed(), inj}, UoW: s, Clock: clock, Ids: ids,
 		Events: faultySink{s, inj},
 	})
 	return &fixture{t: t, svc: svc, store: s, clock: clock, ids: ids}, inj
@@ -247,6 +392,82 @@ func TestAFailingStoreFailsTheCommandWholeAtEveryStep(t *testing.T) {
 			_, err := f.svc.ListInspections(ctx, usecases.ListInspectionsQuery{Site: site, UnitCode: "RT-01"})
 			return err
 		}},
+	} {
+		t.Run(c.name, func(t *testing.T) { failEveryStep(t, c.setup, c.action) })
+	}
+}
+
+// The same for the sessions, the policy, the licence copy and the sweep: every port call of every command fails in
+// turn, and the command is whole or not at all.
+func TestAFailingStoreFailsASessionCommandWholeAtEveryStep(t *testing.T) {
+	ctx := context.Background()
+	withUnit := func(f *fixture) { f.withTruckType(); f.register("RT-01", "reach-truck") }
+	signedOn := func(f *fixture) { withUnit(f); f.signOn("RT-01") }
+	licensed := func(f *fixture) {
+		withUnit(f)
+		f.licenceFeedLive()
+		_, _ = f.sitePolicy(true, false, 8, 12)
+		f.grant("op-RT-01", "reach-truck", 1, time.Time{})
+		f.signOn("RT-01")
+	}
+	sessionID := memory.SeqSessionID(1).String()
+	for _, c := range []struct {
+		name   string
+		setup  func(f *fixture)
+		action func(f *fixture) error
+	}{
+		{"sign on", withUnit, func(f *fixture) error { _, err := f.signOnAs("RT-01", "A-1"); return err }},
+		{"sign on with the licence check", func(f *fixture) {
+			withUnit(f)
+			f.licenceFeedLive()
+			_, _ = f.sitePolicy(true, false, 8, 12)
+			f.grant("A-1", "reach-truck", 1, time.Time{})
+		}, func(f *fixture) error { _, err := f.signOnAs("RT-01", "A-1"); return err }},
+		{"sign on again", signedOn, func(f *fixture) error { _, err := f.signOnAs("RT-01", "op-RT-01"); return err }},
+		{"sign off", signedOn, func(f *fixture) error { _, err := f.svc.SignOff(ctx, sessionID, ""); return err }},
+		{"sign off again", func(f *fixture) { signedOn(f); _, _ = f.svc.SignOff(ctx, sessionID, "") }, func(f *fixture) error { _, err := f.svc.SignOff(ctx, sessionID, ""); return err }},
+		{"end a session", signedOn, func(f *fixture) error { _, err := f.svc.EndSession(ctx, sessionID, "LICENCE_EXPIRED"); return err }},
+		{"take a unit in use out of service", signedOn, func(f *fixture) error {
+			_, err := f.svc.TakeUnitOutOfService(ctx, site, "RT-01", "REPAIR")
+			return err
+		}},
+		{"report a defect", signedOn, func(f *fixture) error { _, err := f.svc.ReportDefect(ctx, site, "RT-01"); return err }},
+		{"get a session", signedOn, func(f *fixture) error { _, err := f.svc.GetSession(ctx, sessionID); return err }},
+		{"list sessions", signedOn, func(f *fixture) error {
+			_, err := f.svc.ListSessions(ctx, usecases.ListSessionsQuery{Site: site, UnitCode: "RT-01", AssociateID: "op-RT-01", Status: "ACTIVE"})
+			return err
+		}},
+		{"get the active session of a unit", signedOn, func(f *fixture) error { _, err := f.svc.GetActiveSessionForUnit(ctx, site, "RT-01"); return err }},
+		{"get the policy", func(f *fixture) {}, func(f *fixture) error { _, err := f.svc.GetSitePolicy(ctx, site); return err }},
+		{"change the policy", func(f *fixture) { f.licenceFeedLive() }, func(f *fixture) error {
+			_, err := f.svc.ChangeSitePolicy(ctx, usecases.ChangePolicyInput{Site: site, LicenceCheck: true, InspectionValidityHours: 8, SessionMaxHours: 12})
+			return err
+		}},
+		{"change the policy to what it is", func(f *fixture) {}, func(f *fixture) error {
+			_, err := f.svc.ChangeSitePolicy(ctx, usecases.ChangePolicyInput{Site: site, InspectionValidityHours: 8, SessionMaxHours: 12})
+			return err
+		}},
+		{"apply a grant", func(f *fixture) {}, func(f *fixture) error {
+			_, err := f.svc.ApplyLicenceGrant(ctx, grantIn("A-1", "reach-truck", 1, t0, time.Time{}))
+			return err
+		}},
+		{"apply a stale grant", func(f *fixture) { f.grant("A-1", "reach-truck", 3, time.Time{}) }, func(f *fixture) error {
+			_, err := f.svc.ApplyLicenceGrant(ctx, grantIn("A-1", "reach-truck", 2, t0, time.Time{}))
+			return err
+		}},
+		{"apply a revoke that ends a session", licensed, func(f *fixture) error {
+			_, err := f.svc.ApplyLicenceRevoke(ctx, usecases.RevokeInput{AssociateID: "op-RT-01", Qualification: "reach-truck", At: t0, Version: 2})
+			return err
+		}},
+		{"apply a grant that ends a session", licensed, func(f *fixture) error {
+			_, err := f.svc.ApplyLicenceGrant(ctx, grantIn("op-RT-01", "reach-truck", 2, t0.Add(-2*time.Hour), t0.Add(-time.Hour)))
+			return err
+		}},
+		{"sweep sessions", func(f *fixture) { signedOn(f); f.clock.Advance(13 * time.Hour) }, func(f *fixture) error {
+			_, err := f.svc.SweepSessions(ctx, 0)
+			return err
+		}},
+		{"sweep with nothing due", signedOn, func(f *fixture) error { _, err := f.svc.SweepSessions(ctx, 0); return err }},
 	} {
 		t.Run(c.name, func(t *testing.T) { failEveryStep(t, c.setup, c.action) })
 	}

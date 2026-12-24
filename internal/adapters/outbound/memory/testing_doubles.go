@@ -39,11 +39,12 @@ func (c *FixedClock) Advance(d time.Duration) {
 }
 
 // SeqIds is a ports.IDGenerator that mints 1, 2, 3, ... as lower-case version 7 UUIDs, so a test can predict every
-// id. Unit ids and inspection ids count separately and never collide: their UUIDs differ in the variant nibble.
+// id. Unit, inspection and session ids count separately and never collide: their UUIDs differ in the variant nibble.
 type SeqIds struct {
 	mu          sync.Mutex
 	units       int
 	inspections int
+	sessions    int
 }
 
 // NewSeqIds returns a generator whose first unit id is SeqUnitID(1) and first inspection id SeqInspectionID(1).
@@ -57,6 +58,26 @@ func SeqUnitID(n int) shared.UnitID {
 // SeqInspectionID returns the n-th inspection id a SeqIds mints.
 func SeqInspectionID(n int) shared.InspectionID {
 	return shared.InspectionID(fmt.Sprintf("0194f3c2-7b1a-7c3e-9a5d-%012x", n))
+}
+
+// SeqSessionID returns the n-th session id a SeqIds mints.
+func SeqSessionID(n int) shared.SessionID {
+	return shared.SessionID(fmt.Sprintf("0194f3c2-7b1a-7c3e-aa5d-%012x", n))
+}
+
+// NewSessionID returns the next session id.
+func (g *SeqIds) NewSessionID() shared.SessionID {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.sessions++
+	return SeqSessionID(g.sessions)
+}
+
+// MintedSessions returns how many session ids were minted.
+func (g *SeqIds) MintedSessions() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.sessions
 }
 
 // NewUnitID returns the next unit id.
