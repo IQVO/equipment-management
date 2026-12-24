@@ -167,6 +167,23 @@ type ProcessedEvents interface {
 	Claim(ctx context.Context, eventID string, at time.Time) (first bool, err error)
 }
 
+// IdempotencyStore keeps the answers of requests made with an Idempotency-Key for
+// repository.IdempotencyWindow. Inside a UnitOfWork it joins the transaction carried in ctx, so an answer commits or
+// rolls back with the writes it answers. Its row is never one of the locks of ADR 0004: it is read first and written
+// last in a request, and nothing waits for a licence, unit or session row while it holds one (ADR 0009).
+type IdempotencyStore interface {
+	// Lookup returns the answer stored under key that is still inside the window at now, or found=false (a missing
+	// key and an expired one read the same).
+	Lookup(ctx context.Context, key string, now time.Time) (rec repository.IdempotencyRecord, found bool, err error)
+	// Save stores rec unless the key already holds an answer inside the window at rec.CreatedAt: the first writer
+	// wins and a later Save of the same key changes nothing. An expired answer is replaced.
+	Save(ctx context.Context, rec repository.IdempotencyRecord) error
+	// Purge deletes at most limit answers created strictly before cutoff, oldest first, and returns how many it
+	// deleted. A limit below 1 is repository.ErrInvalidPurgeLimit. It is one bounded batch, never one unbounded
+	// delete: the caller loops.
+	Purge(ctx context.Context, cutoff time.Time, limit int) (int, error)
+}
+
 // UnitOfWork runs fn as ONE atomic unit: every port call fn makes with the ctx it is handed commits together when
 // fn returns nil, or rolls back together (saved rows and appended events) when fn returns an error or panics. The
 // error fn returns is returned unchanged; a panic goes on to the caller after the rollback.

@@ -33,6 +33,8 @@ type Env struct {
 	Licences    ports.LicenceRepo
 	Feed        ports.LicenceFeed
 	Processed   ports.ProcessedEvents
+	// Idempotency is the store of answers kept under an Idempotency-Key.
+	Idempotency ports.IdempotencyStore
 	UoW         ports.UnitOfWork
 	Events      ports.EventSink
 	// Recorded returns the names of the events appended and committed so far, in order.
@@ -55,6 +57,7 @@ func Run(t *testing.T, f Factory) {
 	RunSessionRaceContract(t, f)
 	RunLicenceRepoContract(t, f)
 	RunProcessedEventsContract(t, f)
+	RunIdempotencyContract(t, f)
 	RunUnitOfWorkContract(t, f)
 	RunConcurrencyContract(t, f)
 }

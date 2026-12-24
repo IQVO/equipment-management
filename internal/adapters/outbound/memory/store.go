@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/claudioed/equipment-management/internal/application/ports"
+	"github.com/claudioed/equipment-management/internal/application/repository"
 	"github.com/claudioed/equipment-management/internal/domain/equipment"
 	"github.com/claudioed/equipment-management/internal/domain/inspection"
 	"github.com/claudioed/equipment-management/internal/domain/licence"
@@ -36,6 +37,7 @@ type state struct {
 	licences    map[licenceKey]licence.StandingSnapshot
 	feedAt      time.Time // zero: the feed never delivered
 	processed   map[string]time.Time
+	keys        map[string]repository.IdempotencyRecord
 	events      []ports.Event
 }
 
@@ -47,6 +49,7 @@ func newState() state {
 		templates: map[templateKey]inspection.TemplateSnapshot{}, inspections: map[string]inspection.InspectionSnapshot{},
 		policies: map[string]policy.Snapshot{}, sessions: map[string]session.Snapshot{},
 		licences: map[licenceKey]licence.StandingSnapshot{}, processed: map[string]time.Time{},
+		keys: map[string]repository.IdempotencyRecord{},
 	}
 }
 
@@ -79,6 +82,9 @@ func (s state) clone() state {
 	}
 	for k, v := range s.processed {
 		c.processed[k] = v
+	}
+	for k, v := range s.keys {
+		c.keys[k] = v
 	}
 	c.feedAt = s.feedAt
 	c.events = append([]ports.Event(nil), s.events...)

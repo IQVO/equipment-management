@@ -29,6 +29,7 @@ const (
 	aPolicy  = `INSERT INTO site_policies (site, licence_check, pre_use_gate, inspection_validity_hours, session_max_hours, version) VALUES ('WH1', false, false, 8, 12, 1)`
 	aSession = `INSERT INTO equipment_sessions (id, unit_id, site, unit_code, type_code, associate_id, capabilities, status, started_at, version)
 		VALUES ('s1', 'u1', 'WH1', 'C-01', 'cart', 'A-1', '{equip:cart}', 'ACTIVE', now(), 1)`
+	aKey     = `INSERT INTO idempotency_keys (key, fingerprint, status, created_at) VALUES ('k', 'fp', 201, now())`
 	aLicence = `INSERT INTO licence_standings (associate_id, qualification, valid_from, revoked, version) VALUES ('A-1', 'reach-truck', now(), false, 1)`
 )
 
@@ -103,6 +104,12 @@ func TestTheSchemaRefusesWhatTheDomainRefusesCheaply(t *testing.T) {
 
 		{"feed: a second row", nil, `INSERT INTO licence_feed_state (id, last_applied_at) VALUES (2, now())`, checkViolation},
 		{"processed event: the id twice", []string{`INSERT INTO processed_events VALUES ('e1', now())`}, `INSERT INTO processed_events VALUES ('e1', now())`, uniqueViolation},
+
+		{"idempotency answer: an empty key", nil, `INSERT INTO idempotency_keys (key, fingerprint, status, created_at) VALUES ('', 'fp', 201, now())`, checkViolation},
+		{"idempotency answer: a key of 129 characters", nil, `INSERT INTO idempotency_keys (key, fingerprint, status, created_at) VALUES (repeat('k', 129), 'fp', 201, now())`, checkViolation},
+		{"idempotency answer: a status below 200", nil, `INSERT INTO idempotency_keys (key, fingerprint, status, created_at) VALUES ('k', 'fp', 199, now())`, checkViolation},
+		{"idempotency answer: a 5xx is never stored", nil, `INSERT INTO idempotency_keys (key, fingerprint, status, created_at) VALUES ('k', 'fp', 500, now())`, checkViolation},
+		{"idempotency answer: the key twice", []string{aKey}, aKey, uniqueViolation},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -131,7 +138,7 @@ func TestTheSchemaAcceptsTheRowsTheCasesAreBuiltFrom(t *testing.T) {
 	pool := pgtest.NewPool(t)
 	ctx := context.Background()
 	for _, s := range []string{
-		aType, aUnit, aTemplate, anInspection, aPolicy, aSession, aLicence,
+		aType, aUnit, aTemplate, anInspection, aPolicy, aSession, aLicence, aKey,
 		`INSERT INTO equipment_sessions (id, unit_id, site, unit_code, type_code, associate_id, capabilities, status, started_at, ended_at, ended_reason, version)
 			VALUES ('s2', 'u1', 'WH1', 'C-01', 'cart', 'A-1', '{}', 'ENDED', now() - interval '2 hours', now() - interval '1 hour', 'OPERATOR', 2),
 			       ('s3', 'u1', 'WH1', 'C-01', 'cart', 'A-1', '{}', 'ENDED', now() - interval '4 hours', now() - interval '3 hours', 'SUPERVISOR', 2)`,
