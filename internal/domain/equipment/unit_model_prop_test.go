@@ -19,8 +19,8 @@ const (
 )
 
 var transitions = map[equipment.Status]map[string]equipment.Status{
-	equipment.StatusAvailable:          {"take": equipment.StatusOutOfService, "start": equipment.StatusCharging, "signon": equipment.StatusInUse},
-	equipment.StatusAwaitingInspection: {"take": equipment.StatusOutOfService, "signon": toSignOnGateOff},
+	equipment.StatusAvailable:          {"take": equipment.StatusOutOfService, "start": equipment.StatusCharging, "signon": equipment.StatusInUse, "pass": equipment.StatusAvailable, "fail": equipment.StatusOutOfService},
+	equipment.StatusAwaitingInspection: {"take": equipment.StatusOutOfService, "signon": toSignOnGateOff, "pass": equipment.StatusAvailable, "fail": equipment.StatusOutOfService},
 	equipment.StatusCharging:           {"take": equipment.StatusOutOfService, "end": equipment.StatusAvailable},
 	equipment.StatusOutOfService:       {"return": toReturnTarget},
 	equipment.StatusInUse:              {"take": equipment.StatusOutOfService, "signoff": equipment.StatusAvailable, "defect": equipment.StatusOutOfService},
@@ -137,10 +137,20 @@ func (h *unitHarness) stepWithGate(t *rapid.T, action string, err error, to equi
 	if want != toReturnTarget && want != to {
 		t.Fatalf("table error: %s from %s leads to %s, not %s", action, h.m.status, want, to)
 	}
+	// changed because: a pass on an available unit is a command that changes no status, so it moves the version and
+	// raises no availability event; every other command still changes the status and raises one.
+	changed := to != h.m.status
 	h.m.status = to
 	h.m.version++
 	h.m.hasPass = h.m.hasPass && (to == equipment.StatusAvailable || to == equipment.StatusCharging || to == equipment.StatusInUse)
-	h.m.events = append(h.m.events, expectedEvent{"AvailabilityChanged", to, h.m.version})
+	if action == "pass" {
+		h.m.hasPass = true
+	}
+	// A pass on an available unit refreshes the pass and counts as a command, but the status did not change: no
+	// availability event ("every change of status", ADR 0002 decision 16).
+	if changed {
+		h.m.events = append(h.m.events, expectedEvent{"AvailabilityChanged", to, h.m.version})
+	}
 }
 
 func (h *unitHarness) take(t *rapid.T) {
@@ -186,6 +196,23 @@ func (h *unitHarness) defect(t *rapid.T) {
 	h.step(t, "defect", h.u.ReportDefect(t0), equipment.StatusOutOfService)
 	if got, ok := h.u.OutOfService(); was == equipment.StatusInUse && (!ok || got.Reason != equipment.ReasonDefectReported) {
 		t.Fatalf("defect report left reason %s", got.Reason)
+	}
+}
+
+func (h *unitHarness) pass(t *rapid.T) {
+	at := t0.Add(time.Duration(rapid.IntRange(1, 1000).Draw(t, "passAfterMinutes")) * time.Minute)
+	was := h.m.status
+	h.step(t, "pass", h.u.RecordPass(at), equipment.StatusAvailable)
+	if got, ok := h.u.LastPassAt(); (was == equipment.StatusAvailable || was == equipment.StatusAwaitingInspection) && (!ok || !got.Equal(at)) {
+		t.Fatalf("last pass = %v %v, want %v", got, ok, at)
+	}
+}
+
+func (h *unitHarness) fail(t *rapid.T) {
+	was := h.m.status
+	h.step(t, "fail", h.u.RecordFail(t0), equipment.StatusOutOfService)
+	if got, ok := h.u.OutOfService(); (was == equipment.StatusAvailable || was == equipment.StatusAwaitingInspection) && (!ok || got.Reason != equipment.ReasonFailedInspection) {
+		t.Fatalf("a failed inspection left reason %s", got.Reason)
 	}
 }
 
@@ -251,7 +278,7 @@ func (h *unitHarness) check(t *rapid.T) {
 func runUnitModel(t *rapid.T, cov *unitCoverage) {
 	h := newUnitHarness(t, cov)
 	t.Repeat(map[string]func(*rapid.T){
-		"take": h.take, "start": h.start, "end": h.end, "return": h.ret, "signon": h.signOn, "signoff": h.signOff, "defect": h.defect, "pull": h.pull, "": h.check,
+		"take": h.take, "start": h.start, "end": h.end, "return": h.ret, "signon": h.signOn, "signoff": h.signOff, "defect": h.defect, "pass": h.pass, "fail": h.fail, "pull": h.pull, "": h.check,
 	})
 }
 
@@ -263,7 +290,7 @@ func TestPropUnitAgainstATransitionTable(t *testing.T) {
 func TestPropUnitModelCoverage(t *testing.T) {
 	cov := newUnitCoverage()
 	rapid.Check(t, func(t *rapid.T) { runUnitModel(t, cov) })
-	for _, a := range []string{"take", "start", "end", "return", "signon", "signoff", "defect"} {
+	for _, a := range []string{"take", "start", "end", "return", "signon", "signoff", "defect", "pass", "fail"} {
 		for _, outcome := range []string{"ok", "refused"} {
 			if cov.ran[a+":"+outcome] == 0 {
 				t.Errorf("the model test never ran %s with outcome %s", a, outcome)

@@ -27,9 +27,10 @@ COVERAGE_THRESHOLD := 90
 # settings. Pick your richest, most behaviourally-dense aggregate here —
 # not necessarily the biggest package, the one with the most branching
 # domain logic (see HARNESS.md's mutation-testing section).
-# Every stateful-aggregate (class A) domain package; CI's mutation-fast runs `make mutation`, so this list is the
-# single source of truth (fleet rule property-and-fuzz-testing, section 4).
-MUTATION_FAST_PKGS ?= ./internal/domain/shared ./internal/domain/equipment ./internal/domain/inspection ./internal/domain/policy ./internal/domain/licence ./internal/domain/session
+# Every stateful-aggregate (class A) domain package, plus the one pure decision package of the application layer
+# (paging); CI's mutation-fast runs `make mutation`, so this list is the single source of truth (fleet rule
+# property-and-fuzz-testing, section 4).
+MUTATION_FAST_PKGS ?= ./internal/domain/shared ./internal/domain/equipment ./internal/domain/inspection ./internal/domain/policy ./internal/domain/licence ./internal/domain/session ./internal/application/paging
 # The exhaustive scheduled run — kept in sync with the `mutation` CI job.
 MUTATION_FULL_PKG  := ./internal/domain
 

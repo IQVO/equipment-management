@@ -35,6 +35,18 @@ func registerUnitSteps(sc *godog.ScenarioContext, w *world) {
 	sc.Step(`^I return the unit to service with the pre-use gate on$`, func() error { return w.returnToService(true) })
 	sc.Step(`^I start charging the unit$`, func() error { return w.answer(w.unit.StartCharging(w.tick())) })
 	sc.Step(`^I end charging the unit$`, func() error { return w.answer(w.unit.EndCharging(w.tick())) })
+	sc.Step(`^I sign the unit on$`, func() error { return w.answer(w.unit.SignOn(w.tick(), false)) })
+	sc.Step(`^a passed inspection is applied to the unit$`, func() error { return w.answer(w.unit.RecordPass(w.tick())) })
+	sc.Step(`^a failed inspection is applied to the unit$`, func() error { return w.answer(w.unit.RecordFail(w.tick())) })
+	sc.Step(`^the unit holds a pass$`, func() error { return w.expectPass(true) })
+	sc.Step(`^the unit holds no pass$`, func() error { return w.expectPass(false) })
+}
+
+func (w *world) expectPass(want bool) error {
+	if _, has := w.unit.LastPassAt(); has != want {
+		return fmt.Errorf("the unit holds a pass = %v, want %v", has, want)
+	}
+	return nil
 }
 
 func (w *world) returnToService(gate bool) error {
