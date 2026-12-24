@@ -8,6 +8,7 @@ import (
 	"github.com/claudioed/equipment-management/internal/application/views"
 	"github.com/claudioed/equipment-management/internal/domain/equipment"
 	"github.com/claudioed/equipment-management/internal/domain/policy"
+	"github.com/claudioed/equipment-management/internal/domain/session"
 )
 
 // changeUnit runs one command on the unit of the site inside one unit of work: it loads the unit under lock, lets
@@ -44,19 +45,16 @@ func (s *Service) changeUnit(ctx context.Context, site, code string, apply func(
 // TakeUnitOutOfService takes a unit out of service for a reason a person may name (REPAIR, DAMAGE, MAINTENANCE or
 // OTHER; equipment.ErrInvalidReason otherwise). A unit already out of service is equipment.ErrAlreadyOutOfService.
 //
-// A unit in use is refused with ErrUnitInUse and left as it is: it has a session, and only the session may end its
-// use, in the same unit of work, before the unit leaves service. The sessions come in a later change, which replaces
-// this refusal by ending the session first. It raises AvailabilityChanged.
+// A unit in use goes out of service through its session: the session ends with UNIT_OUT_OF_SERVICE first, in the same
+// unit of work (session.TakeOutOfService), so the events are SignedOff and then AvailabilityChanged. Any other unit
+// raises AvailabilityChanged only.
 func (s *Service) TakeUnitOutOfService(ctx context.Context, site, code, reason string) (views.UnitView, error) {
 	r := equipment.OutOfServiceReason(reason)
 	if !r.Commandable() {
 		return views.UnitView{}, equipment.ErrInvalidReason
 	}
-	return s.changeUnit(ctx, site, code, func(_ context.Context, now time.Time, u *equipment.Unit, _ *policy.Policy) error {
-		if u.Status() == equipment.StatusInUse {
-			return fmt.Errorf("%w: unit %s", ErrUnitInUse, u.Code())
-		}
-		return u.TakeOutOfService(now, r)
+	return s.leaveService(ctx, site, code, func(now time.Time, u *equipment.Unit, active *session.Session) (bool, error) {
+		return session.TakeOutOfService(now, u, active, r)
 	})
 }
 

@@ -50,7 +50,7 @@ func newFixtureWith(t tester, wrap func(ports.EventSink) ports.EventSink) *fixtu
 	}
 	svc := usecases.NewService(usecases.Deps{
 		Types: s.Types(), Units: s.Units(), Templates: s.Templates(), Inspections: s.Inspections(), Policies: s.Policies(),
-		UoW: s, Clock: clock, Ids: ids, Events: sink,
+		Sessions: s.Sessions(), Licences: s.Licences(), Feed: s.Feed(), UoW: s, Clock: clock, Ids: ids, Events: sink,
 	})
 	return &fixture{t: t, svc: svc, store: s, clock: clock, ids: ids}
 }
@@ -83,28 +83,6 @@ func (f *fixture) setPolicy(at string, gate bool, validityHours int) {
 			return err
 		}
 		return f.store.Policies().Save(ctx, p, loaded)
-	}))
-}
-
-// setUnitInUse signs the unit on or off straight through the store: the session use cases are not built yet.
-func (f *fixture) setUnitInUse(at, code string, on bool) {
-	f.t.Helper()
-	ctx := context.Background()
-	f.must(f.store.Do(ctx, func(ctx context.Context) error {
-		u, err := f.store.Units().GetByKey(ctx, shared.SiteCode(at), shared.UnitCode(code))
-		if err != nil {
-			return err
-		}
-		loaded := int64(u.Version())
-		if on {
-			err = u.SignOn(f.clock.Now(), false)
-		} else {
-			err = u.SignOff(f.clock.Now())
-		}
-		if err != nil {
-			return err
-		}
-		return f.store.Units().Save(ctx, u, loaded)
 	}))
 }
 
@@ -190,5 +168,59 @@ func sameStrings(t *testing.T, what string, got, want []string) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("%s = %v, want %v", what, got, want)
+	}
+}
+
+// signOnAs signs the associate on to the unit of the suite's site.
+func (f *fixture) signOnAs(unit, who string) (views.SignedOnView, error) {
+	f.t.Helper()
+	return f.svc.SignOn(context.Background(), usecases.SignOnInput{Site: site, UnitCode: unit, AssociateID: who})
+}
+
+// signOn signs an associate named after the unit on to it; it must succeed.
+func (f *fixture) signOn(code string) views.SignedOnView {
+	f.t.Helper()
+	got, err := f.signOnAs(code, "op-"+code)
+	f.must(err)
+	return got
+}
+
+// licenceFeedLive applies one grant that nobody needs, so the feed has delivered and a site may check licences.
+func (f *fixture) licenceFeedLive() {
+	f.t.Helper()
+	_, err := f.svc.ApplyLicenceGrant(context.Background(), usecases.GrantInput{AssociateID: "feed-probe", Qualification: "probe", ValidFrom: t0.Add(-time.Hour), Version: 1})
+	f.must(err)
+	f.events()
+}
+
+// sitePolicy changes the policy of the suite's site through the use case, at the version it is at.
+func (f *fixture) sitePolicy(licenceCheck, gate bool, validityHours, capHours int) (views.PolicyView, error) {
+	f.t.Helper()
+	ctx := context.Background()
+	cur, err := f.svc.GetSitePolicy(ctx, site)
+	f.must(err)
+	return f.svc.ChangeSitePolicy(ctx, usecases.ChangePolicyInput{
+		Site: site, LicenceCheck: licenceCheck, PreUseGate: gate, InspectionValidityHours: validityHours, SessionMaxHours: capHours, ExpectedVersion: cur.Version,
+	})
+}
+
+// grant gives the associate the qualification from an hour ago, until the given instant (zero: no end).
+func (f *fixture) grant(who, qualification string, version int64, until time.Time) {
+	f.t.Helper()
+	_, err := f.svc.ApplyLicenceGrant(context.Background(), usecases.GrantInput{AssociateID: who, Qualification: qualification, ValidFrom: t0.Add(-time.Hour), ValidUntil: until, Version: version})
+	f.must(err)
+}
+
+// assertLockOrder checks every unit of work the twin saw against the order of ADR 0004: ranks never go down within one
+// unit of work, and rows of one rank are taken in ascending key order.
+func assertLockOrder(t tester, store *memory.Store) {
+	t.Helper()
+	for i, group := range store.LockOrders() {
+		for j := 1; j < len(group); j++ {
+			prev, cur := group[j-1], group[j]
+			if cur.Rank < prev.Rank || (cur.Rank == prev.Rank && cur.Key < prev.Key) {
+				t.Fatalf("unit of work %d took %+v after %+v: licence, then unit, then session, ascending within a rank (%+v)", i, cur, prev, group)
+			}
+		}
 	}
 }

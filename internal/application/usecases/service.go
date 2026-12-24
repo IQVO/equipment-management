@@ -1,9 +1,9 @@
-// Package usecases is the application layer of equipment types, units and pre-use inspections: one Service whose
-// methods are the commands and queries. Every command reads the clock once, runs inside one unit of work, loads the
+// Package usecases is the application layer of equipment types, units, pre-use inspections, sessions, the site policy
+// and the licence copy: one Service whose methods are the commands and queries. Every command reads the clock once, runs inside one unit of work, loads the
 // aggregate under lock, calls the aggregate, saves it with the version it loaded and appends the events the
 // aggregate raised, in the same unit of work. A command the aggregate refuses saves nothing and appends nothing.
-// Queries return views, never domain types. The sessions, the site policy and the licence copy come in a later
-// change; this one only reads the policy.
+// Queries return views, never domain types. The locks are taken in the order of ADR 0004: licence copy, then unit,
+// then session.
 package usecases
 
 import (
@@ -24,6 +24,9 @@ type Deps struct {
 	Templates   ports.TemplateRepo
 	Inspections ports.InspectionRepo
 	Policies    ports.PolicyRepo
+	Sessions    ports.SessionRepo
+	Licences    ports.LicenceRepo
+	Feed        ports.LicenceFeed
 	UoW         ports.UnitOfWork
 	Clock       ports.Clock
 	Ids         ports.IDGenerator

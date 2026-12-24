@@ -11,6 +11,9 @@ import (
 	"github.com/claudioed/equipment-management/internal/application/usecases"
 	"github.com/claudioed/equipment-management/internal/domain/equipment"
 	"github.com/claudioed/equipment-management/internal/domain/inspection"
+	"github.com/claudioed/equipment-management/internal/domain/licence"
+	"github.com/claudioed/equipment-management/internal/domain/policy"
+	"github.com/claudioed/equipment-management/internal/domain/session"
 	"github.com/claudioed/equipment-management/internal/domain/shared"
 )
 
@@ -60,6 +63,25 @@ var catalogue = []struct {
 	{shared.ErrInvalidAssociateID, "invalid-associate-id", true},
 	{inspection.ErrInvalidInspection, "invalid-inspection", true},
 	{usecases.ErrInvalidQuery, "invalid-query", true},
+	// The nine refusals of a sign-on, one slug each; every one depends on state that can change, so a replay may
+	// succeed later.
+	{session.ErrUnitNotFound, "not-found", false},
+	{session.ErrUnitOutOfService, "unit-out-of-service", false},
+	{session.ErrUnitInUse, "unit-in-use", false},
+	{session.ErrUnitNotAvailable, "unit-not-available", false},
+	{session.ErrInspectionRequired, "inspection-required", false},
+	{session.ErrAssociateAlreadySignedOn, "associate-already-signed-on", false},
+	{session.ErrLicenceMissing, "licence-missing", false},
+	{session.ErrLicenceExpired, "licence-expired", false},
+	{session.ErrLicenceNotYetValid, "licence-not-yet-valid", false},
+	{shared.ErrInvalidStationID, "invalid-station-id", true},
+	{shared.ErrInvalidSessionID, "not-found", false},
+	{usecases.ErrNoActiveSession, "no-active-session", false},
+	{usecases.ErrInvalidReasonCode, "invalid-reason-code", true},
+	{session.ErrInvalidReason, "invalid-reason-code", true},
+	{policy.ErrInvalidPolicy, "invalid-policy", true},
+	{policy.ErrLicenceFeedNotLive, "licence-feed-not-live", false},
+	{licence.ErrInvalidEvent, "invalid-licence-event", true},
 }
 
 func TestEveryErrorHasItsSlugAndReplayClass(t *testing.T) {
@@ -107,6 +129,10 @@ func TestTheMostSpecificSlugWins(t *testing.T) {
 		{fmt.Errorf("%w: %w", inspection.ErrInvalidInspection, shared.ErrInvalidUnitID), "invalid-unit"},
 		{fmt.Errorf("%w: %w", usecases.ErrInvalidQuery, paging.ErrInvalidLimit), "invalid-query"},
 		{fmt.Errorf("%w: %w", inspection.ErrInvalidTemplate, shared.ErrInvalidTemplateID), "invalid-template"},
+		{fmt.Errorf("%w: %w", licence.ErrInvalidEvent, shared.ErrInvalidAssociateID), "invalid-licence-event"},
+		{fmt.Errorf("%w: %w", licence.ErrInvalidEvent, shared.ErrInvalidQualificationName), "invalid-licence-event"},
+		{fmt.Errorf("%w: %w", usecases.ErrNoActiveSession, ports.ErrNotFound), "no-active-session"},
+		{&session.InspectionRequired{HasPass: true}, "inspection-required"},
 	} {
 		if p, ok := usecases.Describe(c.err); !ok || p.Slug != c.slug {
 			t.Errorf("Describe(%v) = %+v, %v; want %q", c.err, p, ok, c.slug)
@@ -119,7 +145,10 @@ func TestTheMostSpecificSlugWins(t *testing.T) {
 
 // An error the catalogue does not know is not described: it is a failure of this service, not of the request.
 func TestAnUnknownErrorHasNoSlug(t *testing.T) {
-	for _, err := range []error{nil, errors.New("disk on fire"), usecases.ErrInconsistentData, equipment.ErrInvalidSnapshot} {
+	for _, err := range []error{
+		nil, errors.New("disk on fire"), usecases.ErrInconsistentData, equipment.ErrInvalidSnapshot, session.ErrInconsistentFacts,
+		session.ErrEndedBeforeStarted, session.ErrUnitMismatch, licence.ErrKeyMismatch, repository.ErrUnitHasActiveSession, repository.ErrAssociateHasActiveSession,
+	} {
 		if p, ok := usecases.Describe(err); ok {
 			t.Errorf("Describe(%v) = %+v, want none", err, p)
 		}

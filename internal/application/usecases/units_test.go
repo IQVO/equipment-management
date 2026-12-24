@@ -141,25 +141,6 @@ func TestTakeUnitOutOfServiceRefusals(t *testing.T) {
 	sameStrings(t, "events after refusals", f.events(), nil)
 }
 
-// A unit in use belongs to a session, which this layer does not have yet: it is refused rather than taken out of
-// service with the session still active, and it is left exactly as it was.
-func TestAUnitInUseIsNotTakenOutOfServiceHere(t *testing.T) {
-	f := newFixture(t)
-	f.withTruckType()
-	f.register("RT-01", "reach-truck")
-	f.signOn("RT-01")
-	f.events()
-	_, err := f.svc.TakeUnitOutOfService(context.Background(), site, "RT-01", "REPAIR")
-	isErr(t, "take out of service while in use", err, usecases.ErrUnitInUse)
-	wantSlug(t, "take out of service while in use", err, "unit-in-use")
-	if got, _ := f.svc.GetUnit(context.Background(), site, "RT-01"); got.Status != "IN_USE" || got.Version != 2 {
-		t.Fatalf("the unit = %+v", got)
-	}
-	sameStrings(t, "events", f.events(), nil)
-}
-
-func (f *fixture) signOn(code string) { f.setUnitInUse(site, code, true) }
-
 func TestChargingCycle(t *testing.T) {
 	f := newFixture(t)
 	_, err := f.svc.DefineType(context.Background(), cartInput())

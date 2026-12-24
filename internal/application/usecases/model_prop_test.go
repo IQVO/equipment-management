@@ -65,8 +65,11 @@ type modelUnit struct {
 }
 
 type modelSite struct {
-	gate  bool
-	hours int
+	gate    bool
+	hours   int
+	licence bool
+	cap     int
+	version int64
 }
 
 type model struct {
@@ -75,11 +78,14 @@ type model struct {
 	sites     map[string]*modelSite
 	published int // versions 1..published of "pre-use" exist
 	now       time.Time
+	sessions  []*modelSession          // in the order they were created: session n has the n-th session id
+	lic       map[string]*modelLicence // key associate|qualification
+	feedLive  bool
 }
 
 func newModel() *model {
-	return &model{types: map[string]*modelType{}, units: map[string]*modelUnit{}, now: t0,
-		sites: map[string]*modelSite{"WH1": {hours: 8}, "WH2": {hours: 8}}}
+	return &model{types: map[string]*modelType{}, units: map[string]*modelUnit{}, now: t0, lic: map[string]*modelLicence{},
+		sites: map[string]*modelSite{"WH1": {hours: 8, cap: 12}, "WH2": {hours: 8, cap: 12}}}
 }
 
 func unitKey(site, code string) string { return site + "/" + code }
@@ -163,13 +169,10 @@ func (m *model) take(site, code, reason string) outcome {
 		return fail("unknown-out-of-service-reason")
 	case u == nil:
 		return fail("not-found")
-	case u.status == "IN_USE":
-		return fail("unit-in-use")
 	case u.status == "OUT_OF_SERVICE":
 		return fail("already-out-of-service")
 	}
-	u.status, u.oos, u.hasPass, u.version = "OUT_OF_SERVICE", reason, false, u.version+1
-	return outcome{events: []string{"AvailabilityChanged"}}
+	return m.leaveService(u, reason)
 }
 
 func (m *model) ret(site, code string) outcome {
@@ -330,35 +333,28 @@ func (r *modelRun) seed() {
 		r.doRegister(site, "U1", "truck")
 		r.doRegister(site, "U2", "cart")
 	}
+	if rapid.Bool().Draw(r.t, "licences") {
+		r.seedLicences()
+	}
 }
 
 func (r *modelRun) step() {
 	ctx := context.Background()
 	r.m.now = r.m.now.Add(time.Duration(rapid.IntRange(1, 90).Draw(r.t, "minutes")) * time.Minute)
 	r.f.clock.Set(r.m.now)
-	switch op := rapid.SampledFrom([]string{"define", "redefine", "publish", "register", "take", "return", "start", "end", "submit", "submit", "submit", "policy", "signon", "signoff"}).Draw(r.t, "op"); op {
+	switch op := rapid.SampledFrom([]string{"define", "redefine", "publish", "register", "take", "return", "start", "end", "submit", "submit", "submit", "policy", "signon", "signon", "signon", "signoff", "force", "defect", "grant", "revoke", "sweep"}).Draw(r.t, "op"); op {
 	case "define":
 		code := r.pickCode()
 		r.doDefine(code, rapid.IntRange(0, len(typePool[code])-1).Draw(r.t, "variant"))
 	case "redefine":
-		code := r.pickCode()
-		v := rapid.IntRange(0, len(typePool[code])-1).Draw(r.t, "variant")
-		version := int64(rapid.IntRange(1, 4).Draw(r.t, "expectedVersion"))
-		if cur := r.m.types[code]; cur != nil && rapid.Bool().Draw(r.t, "currentVersion") {
-			version = cur.version
-		}
-		_, err := r.f.svc.RedefineType(ctx, typeInputOf(code, v), version)
-		r.check(op, err, r.m.redefine(code, v, version))
+		r.doRedefine()
 	case "publish":
 		r.publishVersion(rapid.IntRange(1, modelPins+1).Draw(r.t, "publishVersion"))
 	case "register":
 		site, code := r.pickUnit()
 		r.doRegister(site, code, r.pickCode())
 	case "take":
-		site, code := r.pickUnit()
-		reason := rapid.SampledFrom([]string{"REPAIR", "DAMAGE", "MAINTENANCE", "OTHER", "FAILED_INSPECTION", "BOGUS"}).Draw(r.t, "reason")
-		_, err := r.f.svc.TakeUnitOutOfService(ctx, site, code, reason)
-		r.check(op, err, r.m.take(site, code, reason))
+		r.doTake()
 	case "return":
 		site, code := r.pickUnit()
 		_, err := r.f.svc.ReturnUnitToService(ctx, site, code)
@@ -374,10 +370,31 @@ func (r *modelRun) step() {
 		r.check(op, err, r.m.charge(site, code, op == "start"))
 	case "submit":
 		r.submit()
-	case "policy":
-		r.policy()
-	case "signon", "signoff":
-		r.session(op == "signon")
+	default:
+		r.stepSessions(op)
+	}
+}
+
+func (r *modelRun) doRedefine() {
+	code := r.pickCode()
+	v := rapid.IntRange(0, len(typePool[code])-1).Draw(r.t, "variant")
+	version := int64(rapid.IntRange(1, 4).Draw(r.t, "expectedVersion"))
+	if cur := r.m.types[code]; cur != nil && rapid.Bool().Draw(r.t, "currentVersion") {
+		version = cur.version
+	}
+	_, err := r.f.svc.RedefineType(context.Background(), typeInputOf(code, v), version)
+	r.check("redefine", err, r.m.redefine(code, v, version))
+}
+
+func (r *modelRun) doTake() {
+	site, code := r.pickUnit()
+	reason := rapid.SampledFrom([]string{"REPAIR", "DAMAGE", "MAINTENANCE", "OTHER", "FAILED_INSPECTION", "BOGUS"}).Draw(r.t, "reason")
+	before := r.m.units[unitKey(site, code)]
+	wasInUse := before != nil && before.status == "IN_USE"
+	_, err := r.f.svc.TakeUnitOutOfService(context.Background(), site, code, reason)
+	r.check("take", err, r.m.take(site, code, reason))
+	if wasInUse && err == nil {
+		r.cov["take:ends-a-session"]++
 	}
 }
 
@@ -415,39 +432,14 @@ func (r *modelRun) submit() {
 	}
 }
 
-// policy changes a site's gate and window through the store: the policy use cases belong to a later change.
-func (r *modelRun) policy() {
-	site := r.pickSite()
-	gate, hours := rapid.Bool().Draw(r.t, "gate"), rapid.SampledFrom([]int{4, 8, 24}).Draw(r.t, "hours")
-	r.f.setPolicy(site, gate, hours)
-	r.m.sites[site].gate, r.m.sites[site].hours = gate, hours
-	r.cov["policy"]++
-}
-
-// session stands in for the sessions of a later change: it puts an available unit in use and back, straight in the
-// store, so the in-use refusals are exercised.
-func (r *modelRun) session(on bool) {
-	site, code := r.pickUnit()
-	u := r.m.units[unitKey(site, code)]
-	from, to := "AVAILABLE", "IN_USE"
-	if !on {
-		from, to = to, from
-	}
-	if u == nil || u.status != from {
-		return
-	}
-	r.f.setUnitInUse(site, code, on)
-	u.status, u.version = to, u.version+1
-	r.cov["session"]++
-	r.f.events()
-}
-
 // compare checks the whole state of the service against the model.
 func (r *modelRun) compare() {
 	r.compareTypes()
 	for key, mu := range r.m.units {
 		r.compareUnit(key, mu)
 	}
+	r.compareSessions()
+	assertLockOrder(r.t, r.f.store)
 	ctx := context.Background()
 	for s := 1; s <= modelSites; s++ {
 		site := fmt.Sprintf("WH%d", s)
@@ -520,18 +512,21 @@ func TestPropServiceAgainstAReferenceModel(t *testing.T) {
 // names, and the stand-ins for the later changes.
 func wantedCoverage() []string {
 	var want []string
-	for _, op := range []string{"define", "redefine", "publish", "register", "take", "return", "start", "end", "submit"} {
+	for _, op := range []string{"define", "redefine", "publish", "register", "take", "return", "start", "end", "submit", "signon", "signoff", "force", "defect", "policy", "grant", "revoke", "sweep"} {
 		want = append(want, op+":ok", op+":refused")
 	}
 	for _, slug := range []string{
 		"type-already-defined", "invalid-type", "unknown-template", "not-found", "concurrent-update", "type-has-units", "no-change", "type-not-found",
 		"unit-already-registered", "unknown-out-of-service-reason", "already-out-of-service", "not-out-of-service", "illegal-transition", "unit-in-use",
+		"associate-already-signed-on", "inspection-required", "licence-missing", "licence-expired", "licence-not-yet-valid", "invalid-station-id", "invalid-reason-code",
+		"invalid-policy", "licence-feed-not-live", "invalid-licence-event",
 		"unit-out-of-service", "unit-not-available", "inspection-not-required", "template-version-stale", "required-item-unanswered", "unknown-item",
 		"invalid-answer", "not-applicable-not-allowed", "invalid-associate-id", "template-version-gap",
 	} {
 		want = append(want, "slug:"+slug)
 	}
-	return append(want, "policy", "session")
+	return append(want, "signon:existing", "signoff:already-ended", "take:ends-a-session", "defect:ends-a-session", "grant:ends-a-session", "revoke:ends-a-session",
+		"licence:expired-ends-a-session", "sweep:ends-a-session", "grant:stale", "revoke:tombstone")
 }
 
 func missing(cov map[string]int) []string {
@@ -545,10 +540,10 @@ func missing(cov map[string]int) []string {
 }
 
 // TestPropServiceModelCoverage asserts the generator reaches what the model is for. A rare refusal can miss one
-// round of 100 runs, so it takes up to six rounds before it calls a gap real.
+// round of 100 runs, so it takes up to twelve rounds before it calls a gap real.
 func TestPropServiceModelCoverage(t *testing.T) {
 	cov := map[string]int{}
-	for round := 0; round < 6 && len(missing(cov)) > 0; round++ {
+	for round := 0; round < 12 && len(missing(cov)) > 0; round++ {
 		rapid.Check(t, func(t *rapid.T) { runModel(t, cov) })
 	}
 	for _, k := range missing(cov) {
