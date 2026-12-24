@@ -22,10 +22,12 @@ func TestSigningOnStartsASessionAndAnswers201Then200(t *testing.T) {
 		"session_id": id, "unit_id": memory.SeqUnitID(1).String(), "site": "WH1", "unit_code": "RT-01", "type_code": "reach-truck",
 		"associate_id": "A-1", "station_id": "PACK-04", "status": "ACTIVE", "started_at": "2026-12-20T12:00:00Z", "version": float64(1),
 	})
-	if caps := m["capabilities"].([]any); len(caps) != 3 || caps[0] != "access:lift-high" || caps[1] != "equip:reach-truck" {
+	if caps := m["capabilities"].([]any); len(caps) != 2 || caps[0] != "access:lift-high" || caps[1] != "equip:reach-truck" {
 		t.Errorf("capabilities = %v", caps)
 	}
-	wantMembers(t, m["limits"].(map[string]any), map[string]any{"max_load_kg": float64(2500), "max_lift_height_m": 9.5, "positions": float64(1)})
+	// The session snapshots the two limits a consumer needs; the lift height stays with the type.
+	wantMembers(t, m["limits"].(map[string]any), map[string]any{"max_load_kg": float64(2500), "positions": float64(1)})
+	wantAbsent(t, m["limits"].(map[string]any), "max_lift_height_m")
 	wantAbsent(t, m, "ended_at", "ended_reason")
 	if got := f.unitStatus("RT-01"); got != "IN_USE" {
 		t.Fatalf("unit = %s", got)
@@ -87,8 +89,8 @@ func TestEveryRefusalOfSigningOn(t *testing.T) {
 		{"a unit out of service", "/sites/WH1/equipment-units/RT-02/sessions", `{"associate_id":"A-1"}`, 409, "unit-out-of-service"},
 		{"a unit charging", "/sites/WH1/equipment-units/RT-03/sessions", `{"associate_id":"A-1"}`, 409, "unit-not-available"},
 		{"no associate", "/sites/WH1/equipment-units/RT-01/sessions", `{}`, 422, "invalid-associate-id"},
-		{"an associate with a space", "/sites/WH1/equipment-units/RT-01/sessions", `{"associate_id":"A 1"}`, 422, "invalid-associate-id"},
-		{"a station with a space", "/sites/WH1/equipment-units/RT-01/sessions", `{"associate_id":"A-1","station_id":"PACK 04"}`, 422, "invalid-station-id"},
+		{"an associate with a control character", "/sites/WH1/equipment-units/RT-01/sessions", `{"associate_id":"A\u00071"}`, 422, "invalid-associate-id"},
+		{"a station with a control character", "/sites/WH1/equipment-units/RT-01/sessions", `{"associate_id":"A-1","station_id":"PACK\u000704"}`, 422, "invalid-station-id"},
 		{"a member the schema does not name", "/sites/WH1/equipment-units/RT-01/sessions", `{"associate_id":"A-1","name":"Ana"}`, 400, "malformed-request-body"},
 		{"a bad unit code", "/sites/WH1/equipment-units/-bad/sessions", `{"associate_id":"A-1"}`, 400, "invalid-path-parameter"},
 		{"a bad site", "/sites/%20WH1/equipment-units/RT-01/sessions", `{"associate_id":"A-1"}`, 400, "invalid-path-parameter"},
@@ -227,7 +229,7 @@ func TestEveryRefusalOfTheSessionRoutes(t *testing.T) {
 		{"list an unknown parameter", "GET", "/sites/WH1/equipment-sessions?kind=x", ``, 400, "unknown-query-parameter"},
 		{"list a status that does not exist", "GET", "/sites/WH1/equipment-sessions?status=PAUSED", ``, 400, "invalid-query"},
 		{"list an empty filter", "GET", "/sites/WH1/equipment-sessions?status=", ``, 400, "invalid-query-parameter"},
-		{"list a bad associate", "GET", "/sites/WH1/equipment-sessions?associate_id=A%201", ``, 400, "invalid-query-parameter"},
+		{"list a bad associate", "GET", "/sites/WH1/equipment-sessions?associate_id=A%071", ``, 400, "invalid-query-parameter"},
 		{"list a bad unit code", "GET", "/sites/WH1/equipment-sessions?unit_code=-bad", ``, 400, "invalid-query-parameter"},
 		{"list a unit that is not registered", "GET", "/sites/WH1/equipment-sessions?unit_code=NOPE", ``, 404, "not-found"},
 		{"list a limit of zero", "GET", "/sites/WH1/equipment-sessions?limit=0", ``, 400, "invalid-query"},

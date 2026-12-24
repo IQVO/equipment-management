@@ -103,7 +103,7 @@ func TestEveryRefusalOfTheInspectionRoutes(t *testing.T) {
 		{"not applicable where the item does not allow it", unit, `{` + ok + `,"answers":{"horn":"NOT_APPLICABLE","brakes":"OK"}}`, 422, "not-applicable-not-allowed"},
 		{"an answer that is not a code", unit, `{` + ok + `,"answers":{"horn":"FINE","brakes":"OK"}}`, 422, "invalid-answer"},
 		{"an answer that is free text", unit, `{` + ok + `,"answers":{"horn":"the horn is weak","brakes":"OK"}}`, 422, "invalid-answer"},
-		{"an associate with a space inside", unit, `{"associate_id":"A 1","template_version":1,"answers":{"horn":"OK","brakes":"OK"}}`, 422, "invalid-associate-id"},
+		{"an associate with a control character", unit, `{"associate_id":"A\u00071","template_version":1,"answers":{"horn":"OK","brakes":"OK"}}`, 422, "invalid-associate-id"},
 		{"no associate", unit, `{"template_version":1,"answers":{"horn":"OK","brakes":"OK"}}`, 422, "invalid-associate-id"},
 		{"no template version", unit, `{"associate_id":"A-1","answers":{"horn":"OK","brakes":"OK"}}`, 400, "malformed-request-body"},
 		{"a member the schema does not name", unit, `{` + ok + `,"answers":{"horn":"OK","brakes":"OK"},"note":"x"}`, 400, "malformed-request-body"},

@@ -123,10 +123,16 @@ func toTypeBody(v views.TypeView) typeBody {
 		RequiresPreUseCheck: v.RequiresPreUseCheck, ChecklistTemplateID: v.ChecklistTemplateID, ChecklistTemplateVersion: v.ChecklistTemplateVersion,
 		Version: v.Version,
 	}
-	if l := v.Limits; l.MaxLoadKg != 0 || l.MaxLiftHeightDm != 0 || l.Positions != 0 {
-		b.Limits = &limitsBody{MaxLoadKg: l.MaxLoadKg, MaxLiftHeightM: float64(l.MaxLiftHeightDm) / 10, Positions: l.Positions}
-	}
+	b.Limits = limitsOf(v.Limits)
 	return b
+}
+
+// limitsOf is the limits a type sets, or nil when it sets none.
+func limitsOf(l views.LimitsView) *limitsBody {
+	if l.MaxLoadKg == 0 && l.MaxLiftHeightDm == 0 && l.Positions == 0 {
+		return nil
+	}
+	return &limitsBody{MaxLoadKg: l.MaxLoadKg, MaxLiftHeightM: float64(l.MaxLiftHeightDm) / 10, Positions: l.Positions}
 }
 
 // typeListBody is a page of types.

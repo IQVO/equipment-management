@@ -10,9 +10,16 @@ info:
     `unit_code` and kept for ever; its `status` is `AVAILABLE`, `AWAITING_INSPECTION`, `IN_USE`, `CHARGING` or
     `OUT_OF_SERVICE` (ADR 0002).
 
-    This part of the API covers the types and the availability commands of a unit. The checklist templates, the
-    pre-use inspections, the sessions (sign-on and sign-off), the site policy and the licence copy follow in the next
-    change; a unit in use goes out of service through its session, which the use case ends in the same unit of work.
+    The **checklists** (ADR 0010) are published as immutable versions; a type that requires a pre-use check pins one. A
+    **pre-use inspection** answers a checklist version with codes only (no note, no photo) and its result is applied to the
+    unit in the same unit of work: a failed inspection takes the unit out of service. A **session** is an associate signed
+    on to a unit (`IN_USE`); one associate operates one unit and one unit has one associate; a session ends by a sign-off,
+    by the session cap the sweep applies, or when the unit leaves service. The **site policy** says what a site enforces at
+    sign-on (the pre-use gate, the licence check, the validity of a pass and the session cap); a site with no policy
+    enforces nothing and behaves as it did before the policy existed. There is no route that writes the licence copy: it is
+    fed by events, and until that feed is live a site cannot turn the licence check on.
+
+    A unit in use goes out of service through its session, which the use case ends in the same unit of work.
 
     A type is replaced as a whole (`PUT`), with the `version` the caller read: another version is `409 concurrent-update`.
     A type that requires a pre-use check pins a published checklist version (`unknown-template` until it is).
@@ -25,7 +32,9 @@ info:
     on a unit: never derive a key from the target state. A retried request is answered from the store only when its first
     answer is final for it: successes and FINAL refusals replay for 24 hours; a RETRYABLE refusal (`not-found`,
     `type-not-found`, `concurrent-update`, `no-change`, `already-out-of-service`, `not-out-of-service`,
-    `illegal-transition`) is not stored, the key is released and the retry executes again. A `5xx` is never stored.
+    `illegal-transition`, `template-version-gap`, `template-version-stale`, `inspection-not-required`, `unit-out-of-service`,
+    `unit-in-use`, `unit-not-available`, `inspection-required`, `associate-already-signed-on`, `licence-missing`,
+    `licence-expired`, `licence-not-yet-valid`, `licence-feed-not-live`) is not stored, the key is released and the retry executes again. A `5xx` is never stored.
     Lists are keyset paged (`limit`, `cursor`) and answer `{items, nextCursor}`. Errors are RFC 7807 problem documents
     with `type = https://errors.equipment-management.warehouse-systems.dev/<slug>`. A transient database refusal
     (serialization failure, statement timeout, a connection that cannot be made or was lost, a server shutting down, too
@@ -47,6 +56,14 @@ tags:
     description: The kinds of equipment, global to the fleet and keyed by their code.
   - name: Equipment units
     description: The units of a site, keyed by site and unit code, and the commands that change their availability.
+  - name: Checklists
+    description: The pre-use checklists, published as immutable versions.
+  - name: Inspections
+    description: Pre-use inspections of a unit, codes only.
+  - name: Sessions
+    description: An associate signed on to a unit, from sign-on to sign-off.
+  - name: Site policy
+    description: What a site enforces at sign-on, off by default.
   - name: Health
     description: Liveness, readiness and metrics probes.
 
@@ -618,6 +635,698 @@ paths:
         default:
           $ref: "#/components/responses/RouterProblem"
 
+  /equipment-checklist-templates:
+    get:
+      operationId: listTemplates
+      summary: List the checklists
+      description: |
+        A page of the checklists ordered by template id, one summary of the LATEST published version of each (no items:
+        read a version for those). Keyset paged with `limit` (1 to 500, default 100) and `cursor`.
+      tags: [Checklists]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of checklist summaries.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChecklistTemplatePage"
+              example:
+                items:
+                  - template_id: pre-use
+                    latest_version: 2
+                    title: Pre-use check
+                    item_count: 3
+                    published_at: "2026-12-20T12:00:00Z"
+                nextCursor: ""
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/RouterProblem"
+  /equipment-checklist-templates/{template_id}:
+    parameters:
+      - $ref: "#/components/parameters/TemplateId"
+    get:
+      operationId: getLatestTemplate
+      summary: Read the latest version of a checklist
+      description: The highest published version of the checklist. A checklist nobody published is `404 not-found`.
+      tags: [Checklists]
+      responses:
+        "200":
+          description: The latest version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChecklistTemplate"
+              example:
+                template_id: pre-use
+                version: 2
+                title: Pre-use check
+                items:
+                  - { item_code: horn, text: The horn sounds, required: true, allow_not_applicable: false }
+                  - { item_code: mirror, text: The mirror is clean, required: false, allow_not_applicable: true }
+                published_at: "2026-12-20T12:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/RouterProblem"
+  /equipment-checklist-templates/{template_id}/versions/{version}:
+    parameters:
+      - $ref: "#/components/parameters/TemplateId"
+      - $ref: "#/components/parameters/TemplateVersion"
+    get:
+      operationId: getTemplateVersion
+      summary: Read a version of a checklist
+      description: A published version. A version nobody published is `404 not-found`. A published version never changes.
+      tags: [Checklists]
+      responses:
+        "200":
+          description: The version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChecklistTemplate"
+              example:
+                template_id: pre-use
+                version: 1
+                title: Pre-use check
+                items:
+                  - { item_code: horn, text: The horn sounds, required: true, allow_not_applicable: false }
+                published_at: "2026-12-20T12:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/RouterProblem"
+    put:
+      operationId: publishTemplate
+      summary: Publish a version of a checklist
+      description: |
+        Publishes version `version` of the checklist `template_id`. A new version is `201` with its `Location`; the SAME
+        content under a published version is `200` with the stored version and writes nothing (a retry, or a second author
+        sending the same text). Other content under a published version is `409 template-version-immutable` (FINAL: a
+        published version never changes: publish the next one). A version above 1 needs the one before it:
+        `409 template-version-gap` (RETRYABLE: the previous version may be published next). A checklist has 1 to 60 items,
+        each with a unique `item_code`; the wording of a title or an item is the author's. Publishing raises no event.
+        Requires an `Idempotency-Key`.
+      tags: [Checklists]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublishTemplateRequest"
+            example:
+              title: Pre-use check
+              items:
+                - { item_code: horn, text: The horn sounds, required: true }
+                - { item_code: brakes, text: The brakes hold, required: true, allow_not_applicable: true }
+                - { item_code: mirror, text: The mirror is clean }
+      responses:
+        "200":
+          description: The same content was published already; the stored version.
+          headers:
+            Idempotency-Replayed:
+              $ref: "#/components/headers/IdempotencyReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChecklistTemplate"
+              example:
+                template_id: pre-use
+                version: 1
+                title: Pre-use check
+                items:
+                  - { item_code: horn, text: The horn sounds, required: true, allow_not_applicable: false }
+                published_at: "2026-12-20T12:00:00Z"
+        "201":
+          description: The version is published.
+          headers:
+            Idempotency-Replayed:
+              $ref: "#/components/headers/IdempotencyReplayed"
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChecklistTemplate"
+              example:
+                template_id: pre-use
+                version: 1
+                title: Pre-use check
+                items:
+                  - { item_code: horn, text: The horn sounds, required: true, allow_not_applicable: false }
+                published_at: "2026-12-20T12:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/TemplateConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/TemplateUnprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/RouterProblem"
+  /sites/{site}/equipment-units/{code}/inspections:
+    parameters:
+      - $ref: "#/components/parameters/Site"
+      - $ref: "#/components/parameters/UnitCode"
+    post:
+      operationId: submitInspection
+      summary: Record a pre-use inspection
+      description: |
+        Records the inspection of a unit and applies its result to the unit in one unit of work. The answers are codes
+        (`OK`, `DEFECT`, `NOT_APPLICABLE`) per item of the checklist version the unit's type pins; there is no member for a
+        note or a photo. A required item answered `DEFECT` FAILS the inspection, an optional one is recorded as advisory.
+        A FAIL is a successful record: `201` with `result: FAIL`, and the unit is out of service (`FAILED_INSPECTION`)
+        whatever the site's policy says. A PASS opens a unit that awaits its inspection and refreshes the pass of one that
+        is available; `valid_until` is the end of the pass at the site's validity window now.
+
+        Refused, in this order: a unit that does not exist (`404 not-found`); a type that requires no check
+        (`409 inspection-not-required`); a unit out of service, in use or charging (`409 unit-out-of-service`,
+        `unit-in-use`, `unit-not-available`: a unit in use is never inspected, its operator reports a defect); another
+        checklist version than the type pins (`409 template-version-stale`: read the checklist again); then the answers
+        (`422 required-item-unanswered`, `unknown-item`, `not-applicable-not-allowed`, `invalid-answer`,
+        `invalid-associate-id`, all FINAL). Requires an `Idempotency-Key`: every inspection is a new logical action, so
+        mint one key per submission (when the checklist opens) and never derive it from the unit or the shift, or the first
+        answer is replayed for 24 hours.
+      tags: [Inspections]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmitInspectionRequest"
+            example:
+              associate_id: A-1
+              template_version: 1
+              answers: { horn: OK, brakes: NOT_APPLICABLE, mirror: OK }
+      responses:
+        "201":
+          description: The inspection is recorded (PASS or FAIL).
+          headers:
+            Idempotency-Replayed:
+              $ref: "#/components/headers/IdempotencyReplayed"
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InspectionRecorded"
+              example:
+                inspection_id: 0194f3c2-7b1a-7c3e-9a5d-000000000001
+                unit_id: 0194f3c2-7b1a-7c3e-8a5d-000000000001
+                site: WH1
+                template_id: pre-use
+                template_version: 1
+                associate_id: A-1
+                answers: { horn: OK, brakes: NOT_APPLICABLE, mirror: OK }
+                result: PASS
+                failed_item_codes: []
+                advisory_item_codes: []
+                recorded_at: "2026-12-20T12:00:00Z"
+                unit_code: RT-01
+                unit_status: AVAILABLE
+                unit_version: 2
+                valid_until: "2026-12-20T20:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/InspectionConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/InspectionUnprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/RouterProblem"
+    get:
+      operationId: listInspections
+      summary: List the inspections of a unit
+      description: |
+        A page of the unit's inspections, newest first (recording instant, then id), keyset paged with `limit` (1 to 500,
+        default 100) and `cursor`. A unit with no inspection is an empty page; a unit that is not registered is
+        `404 not-found`.
+      tags: [Inspections]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of inspections.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InspectionPage"
+              example:
+                items:
+                  - inspection_id: 0194f3c2-7b1a-7c3e-9a5d-000000000001
+                    unit_id: 0194f3c2-7b1a-7c3e-8a5d-000000000001
+                    site: WH1
+                    template_id: pre-use
+                    template_version: 1
+                    associate_id: A-1
+                    answers: { horn: DEFECT, brakes: OK }
+                    result: FAIL
+                    failed_item_codes: [horn]
+                    advisory_item_codes: []
+                    recorded_at: "2026-12-20T12:00:00Z"
+                nextCursor: ""
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/RouterProblem"
+  /equipment-inspections/{id}:
+    parameters:
+      - $ref: "#/components/parameters/InspectionId"
+    get:
+      operationId: getInspection
+      summary: Read an inspection
+      description: The stored inspection with the id (the `Location` of the submission). An id that names nothing is `404 not-found`.
+      tags: [Inspections]
+      responses:
+        "200":
+          description: The inspection.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Inspection"
+              example:
+                inspection_id: 0194f3c2-7b1a-7c3e-9a5d-000000000001
+                unit_id: 0194f3c2-7b1a-7c3e-8a5d-000000000001
+                site: WH1
+                template_id: pre-use
+                template_version: 1
+                associate_id: A-1
+                answers: { horn: OK, brakes: OK }
+                result: PASS
+                failed_item_codes: []
+                advisory_item_codes: []
+                recorded_at: "2026-12-20T12:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/RouterProblem"
+  /sites/{site}/equipment-units/{code}/sessions:
+    parameters:
+      - $ref: "#/components/parameters/Site"
+      - $ref: "#/components/parameters/UnitCode"
+    post:
+      operationId: signOn
+      summary: Sign an associate on to a unit
+      description: |
+        Starts a session: the associate operates the unit, which is `IN_USE`. `201` with the `Location` of the new session;
+        `200` with the session that exists when THIS associate is signed on to THIS unit already, under any key (state
+        decides, nothing is written). Refused, in this order, all RETRYABLE (they depend on state that changes, nothing
+        commits, and the key is released): a unit that is not registered (`404 not-found`); out of service
+        (`409 unit-out-of-service`); in use by ANOTHER associate (`409 unit-in-use`); charging (`409 unit-not-available`);
+        awaiting its inspection with the site's pre-use gate on (`409 inspection-required`); the associate signed on to
+        another unit (`409 associate-already-signed-on`); when the site checks licences and the type names a qualification,
+        the licence copy says missing, expired or not valid yet (`409 licence-missing`, `licence-expired`,
+        `licence-not-yet-valid`); a pass that went stale with the gate on (`409 inspection-required`, with the problem
+        member `inspection_valid_until`). A malformed id is `422 invalid-associate-id` or `invalid-station-id` (FINAL).
+
+        A site with no policy checks neither licence nor inspection. The response carries `status`: a replay of a stored
+        sign-on says what was true when it was first answered, so the client reads the session at its `Location` when it
+        needs to know whether it is still active. Requires an `Idempotency-Key`: one key per sign-on ATTEMPT; a key derived
+        from the associate and the unit must embed the sign-on episode (the number of that pair's earlier sessions the
+        client has seen), or a later sign-on replays the earlier session.
+      tags: [Sessions]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SignOnRequest"
+            example:
+              associate_id: A-1
+              station_id: PACK-04
+      responses:
+        "200":
+          description: The associate was signed on to the unit already; that session. Nothing was written.
+          headers:
+            Idempotency-Replayed:
+              $ref: "#/components/headers/IdempotencyReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+              example:
+                session_id: 0194f3c2-7b1a-7c3e-aa5d-000000000001
+                unit_id: 0194f3c2-7b1a-7c3e-8a5d-000000000001
+                site: WH1
+                unit_code: RT-01
+                type_code: reach-truck
+                associate_id: A-1
+                station_id: PACK-04
+                capabilities: ["access:lift-high", "equip:reach-truck"]
+                limits: { max_load_kg: 2500, positions: 1 }
+                status: ACTIVE
+                started_at: "2026-12-20T12:00:00Z"
+                version: 1
+        "201":
+          description: The session started.
+          headers:
+            Idempotency-Replayed:
+              $ref: "#/components/headers/IdempotencyReplayed"
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+              example:
+                session_id: 0194f3c2-7b1a-7c3e-aa5d-000000000001
+                unit_id: 0194f3c2-7b1a-7c3e-8a5d-000000000001
+                site: WH1
+                unit_code: RT-01
+                type_code: reach-truck
+                associate_id: A-1
+                station_id: PACK-04
+                capabilities: ["access:lift-high", "equip:reach-truck"]
+                limits: { max_load_kg: 2500, positions: 1 }
+                status: ACTIVE
+                started_at: "2026-12-20T12:00:00Z"
+                version: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/SignOnConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/SessionUnprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/RouterProblem"
+  /equipment-sessions/{id}/sign-offs:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      operationId: signOff
+      summary: Sign a session off
+      description: |
+        Ends the session at the associate's or a supervisor's word: `reason_code` is `OPERATOR` (the default, the body may be
+        left out) or `SUPERVISOR`; the other reasons are the system's own (`422 invalid-reason-code`, FINAL). The unit is
+        `AVAILABLE` again and keeps its last pass. Idempotent BY STATE: a session that has ended already (by this person, by
+        a forced end that raced them, or by the sweep) is answered `200` as it is stored, with its first `ended_reason`,
+        whatever the body says and under any key; it never answers `409`. A session that does not exist is `404 not-found`.
+        Requires an `Idempotency-Key`.
+      tags: [Sessions]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SignOffRequest"
+            example:
+              reason_code: OPERATOR
+      responses:
+        "200":
+          description: The session is ended.
+          headers:
+            Idempotency-Replayed:
+              $ref: "#/components/headers/IdempotencyReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+              example:
+                session_id: 0194f3c2-7b1a-7c3e-aa5d-000000000001
+                unit_id: 0194f3c2-7b1a-7c3e-8a5d-000000000001
+                site: WH1
+                unit_code: RT-01
+                type_code: reach-truck
+                associate_id: A-1
+                capabilities: ["access:lift-high", "equip:reach-truck"]
+                status: ENDED
+                started_at: "2026-12-20T12:00:00Z"
+                ended_at: "2026-12-20T16:30:00Z"
+                ended_reason: OPERATOR
+                version: 2
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/KeyConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/SessionUnprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/RouterProblem"
+  /equipment-sessions/{id}:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      operationId: getSession
+      summary: Read a session
+      description: The session with the id, active or ended. An id that names nothing is `404 not-found`.
+      tags: [Sessions]
+      responses:
+        "200":
+          description: The session.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+              example:
+                session_id: 0194f3c2-7b1a-7c3e-aa5d-000000000001
+                unit_id: 0194f3c2-7b1a-7c3e-8a5d-000000000001
+                site: WH1
+                unit_code: RT-01
+                type_code: reach-truck
+                associate_id: A-1
+                capabilities: ["access:lift-high", "equip:reach-truck"]
+                status: ACTIVE
+                started_at: "2026-12-20T12:00:00Z"
+                version: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/RouterProblem"
+  /sites/{site}/equipment-sessions:
+    parameters:
+      - $ref: "#/components/parameters/Site"
+    get:
+      operationId: listSessions
+      summary: List the sessions of a site
+      description: |
+        A page of the site's sessions, newest first (start, then id), optionally of one `status`, one associate or one unit
+        (`unit_code`); keyset paged with `limit` (1 to 500, default 100) and `cursor`. "What am I signed on to" is
+        `associate_id=...&status=ACTIVE`. A `unit_code` that is not registered at the site is `404 not-found`.
+      tags: [Sessions]
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Only the sessions in this status.
+          schema: { $ref: "#/components/schemas/SessionStatus" }
+        - name: associate_id
+          in: query
+          required: false
+          description: Only the sessions of this associate.
+          schema: { $ref: "#/components/schemas/AssociateId" }
+        - name: unit_code
+          in: query
+          required: false
+          description: Only the sessions on this unit.
+          schema: { $ref: "#/components/schemas/UnitCode" }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of sessions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionPage"
+              example:
+                items:
+                  - session_id: 0194f3c2-7b1a-7c3e-aa5d-000000000001
+                    unit_id: 0194f3c2-7b1a-7c3e-8a5d-000000000001
+                    site: WH1
+                    unit_code: RT-01
+                    type_code: reach-truck
+                    associate_id: A-1
+                    capabilities: ["access:lift-high", "equip:reach-truck"]
+                    status: ACTIVE
+                    started_at: "2026-12-20T12:00:00Z"
+                    version: 1
+                nextCursor: ""
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/RouterProblem"
+  /sites/{site}/equipment-policy:
+    parameters:
+      - $ref: "#/components/parameters/Site"
+    get:
+      operationId: getSitePolicy
+      summary: Read the policy of a site
+      description: |
+        The site's policy: whether sign-on checks licences (`licence_check`) and the pre-use inspection (`pre_use_gate`),
+        how many hours a pass holds (`inspection_validity_hours`, 1 to 24) and after how many hours the sweep ends a session
+        (`session_max_hours`, 1 to 24). A site that never stored a policy reads the default (both switches off, 8 and 12
+        hours, `version` 0): it enforces nothing.
+      tags: [Site policy]
+      responses:
+        "200":
+          description: The policy.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SitePolicy"
+              example:
+                site: WH1
+                licence_check: false
+                pre_use_gate: true
+                inspection_validity_hours: 8
+                session_max_hours: 12
+                version: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/RouterProblem"
+    put:
+      operationId: changeSitePolicy
+      summary: Replace the policy of a site
+      description: |
+        Replaces the policy as a whole, under the `version` the caller read (0 for a site that stored none); every member is
+        required. Another stored version is `409 concurrent-update` (RETRYABLE: read the policy again). Hours outside 1 to
+        24 are `422 invalid-policy` (FINAL). Turning `licence_check` ON before the licence feed has delivered is
+        `409 licence-feed-not-live` (RETRYABLE: the feed may start), because an empty licence copy would refuse every
+        powered truck; the licence copy is fed by events and no route writes it. Settings equal to the stored ones change
+        nothing and keep the version. The policy is not published as an event. Requires an `Idempotency-Key`.
+      tags: [Site policy]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangeSitePolicyRequest"
+            example:
+              licence_check: false
+              pre_use_gate: true
+              inspection_validity_hours: 8
+              session_max_hours: 12
+              version: 0
+      responses:
+        "200":
+          description: The policy after the replacement.
+          headers:
+            Idempotency-Replayed:
+              $ref: "#/components/headers/IdempotencyReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SitePolicy"
+              example:
+                site: WH1
+                licence_check: false
+                pre_use_gate: true
+                inspection_validity_hours: 8
+                session_max_hours: 12
+                version: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/PolicyConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/PolicyUnprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/RouterProblem"
+
   /healthz:
     get:
       operationId: getHealth
@@ -719,6 +1428,30 @@ components:
       required: false
       description: The `nextCursor` of the previous page. An opaque token this service made; any other value is `400 invalid-query`.
       schema: { type: string }
+    TemplateId:
+      name: template_id
+      in: path
+      required: true
+      description: The id of a checklist, 1 to 40 characters of a-z 0-9 -, starting with a lower-case letter or digit.
+      schema: { $ref: "#/components/schemas/TemplateIdentifier" }
+    TemplateVersion:
+      name: version
+      in: path
+      required: true
+      description: The version of a checklist, a whole number from 1 to 2147483647 written in digits only.
+      schema: { type: integer, minimum: 1, maximum: 2147483647 }
+    InspectionId:
+      name: id
+      in: path
+      required: true
+      description: The id of an inspection, a canonical lower-case version 7 UUID. Any other value names nothing (`404 not-found`).
+      schema: { type: string, minLength: 1, maxLength: 128 }
+    SessionId:
+      name: id
+      in: path
+      required: true
+      description: The id of a session, a canonical lower-case version 7 UUID. Any other value names nothing (`404 not-found`).
+      schema: { type: string, minLength: 1, maxLength: 128 }
   headers:
     IdempotencyReplayed:
       description: "`true` on a response replayed from the stored answer of an earlier request with the same `Idempotency-Key`."
@@ -734,7 +1467,8 @@ components:
       description: |
         The request itself is malformed. Problem types: `malformed-request-body` (also a body sent to a command that takes
         none, and a `PUT` without its `version`), `unknown-query-parameter`, `invalid-query-parameter`,
-        `invalid-path-parameter`, `invalid-query` (a limit outside 1 to 500, a cursor this service did not make, a class or
+        `invalid-path-parameter` (also a checklist version that is not a whole number from 1 to 2147483647),
+        `invalid-query` (a limit outside 1 to 500, a cursor this service did not make, a class or
         status that does not exist), `idempotency-key-required`, `idempotency-key-invalid`.
       content:
         application/problem+json:
@@ -747,7 +1481,8 @@ components:
             instance: /sites/WH1/equipment-units
     NotFound:
       description: |
-        The type or the unit does not exist (`not-found`). RETRYABLE: it may be defined or registered by a later request.
+        The type, the unit, the checklist (or version), the inspection or the session does not exist (`not-found`). RETRYABLE: it
+        may be defined, registered or published by a later request.
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
@@ -841,6 +1576,129 @@ components:
             status: 409
             detail: "the transition is not allowed from the unit's status"
             instance: /sites/WH1/equipment-units/RT-01/charging-starts
+    KeyConflict:
+      description: |
+        The `Idempotency-Key` was used with another request (`idempotency-key-reused`).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://errors.equipment-management.warehouse-systems.dev/idempotency-key-reused
+            title: Idempotency-Key was already used with a different request
+            status: 409
+            detail: the Idempotency-Key was used with a different method, path, query or body
+            instance: /equipment-sessions/0194f3c2-7b1a-7c3e-aa5d-000000000001/sign-offs
+    TemplateConflict:
+      description: |
+        A conflict. Problem types: `idempotency-key-reused`, `template-version-immutable` (FINAL: other content under a
+        published version; publish the next version), `template-version-gap` (RETRYABLE: the version before it is not
+        published; it may be next).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://errors.equipment-management.warehouse-systems.dev/template-version-gap
+            title: The previous checklist version is not published
+            status: 409
+            detail: "the checklist version has no predecessor: pre-use version 3"
+            instance: /equipment-checklist-templates/pre-use/versions/3
+    TemplateUnprocessable:
+      description: |
+        `invalid-template` (FINAL): an id, a title (1 to 80 characters), an item (a code of a-z 0-9 -, a unique code per
+        checklist, a text of 1 to 200 characters), or a count of items (1 to 60) the domain refuses; or a version below 1.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://errors.equipment-management.warehouse-systems.dev/invalid-template
+            title: The checklist is invalid
+            status: 422
+            detail: "the checklist is invalid: a checklist has 1..60 items"
+            instance: /equipment-checklist-templates/pre-use/versions/2
+    InspectionConflict:
+      description: |
+        A refusal that depends on the unit or its type, all RETRYABLE (nothing is stored under the key): `unit-out-of-service`
+        (return it to service first), `unit-in-use` (report a defect instead), `unit-not-available` (it is charging),
+        `inspection-not-required` (its type needs no check), `template-version-stale` (the type pins another version: read
+        the checklist again); and `idempotency-key-reused`.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://errors.equipment-management.warehouse-systems.dev/unit-in-use
+            title: The unit is in use
+            status: 409
+            detail: the unit is in use by another associate
+            instance: /sites/WH1/equipment-units/RT-01/inspections
+    InspectionUnprocessable:
+      description: |
+        The answers or the inspector, all FINAL (a function of the request and the immutable checklist version):
+        `required-item-unanswered`, `unknown-item` (an answer names an item the checklist does not have),
+        `not-applicable-not-allowed`, `invalid-answer` (not `OK`, `DEFECT` or `NOT_APPLICABLE`), `invalid-associate-id` (1 to
+        64 bytes of valid UTF-8, no control character), `invalid-inspection`.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://errors.equipment-management.warehouse-systems.dev/required-item-unanswered
+            title: A required item is not answered
+            status: 422
+            detail: "a required item is not answered: horn"
+            instance: /sites/WH1/equipment-units/RT-01/inspections
+    SignOnConflict:
+      description: |
+        A refusal of the sign-on, all RETRYABLE (nothing is stored under the key): `unit-out-of-service`, `unit-in-use`,
+        `unit-not-available`, `inspection-required` (a unit that awaits its inspection, or whose pass is stale; then the
+        problem member `inspection_valid_until` says until when the last pass held), `associate-already-signed-on`,
+        `licence-missing`, `licence-expired`, `licence-not-yet-valid`; and `idempotency-key-reused`.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://errors.equipment-management.warehouse-systems.dev/inspection-required
+            title: A fresh pre-use inspection is required
+            status: 409
+            detail: "a fresh pre-use inspection is required: the last pass held until 2026-12-20T20:00:00Z"
+            instance: /sites/WH1/equipment-units/RT-01/sessions
+            inspection_valid_until: "2026-12-20T20:00:00Z"
+    SessionUnprocessable:
+      description: |
+        All FINAL: `invalid-associate-id` and `invalid-station-id` (1 to 64 bytes of valid UTF-8, no control character) on a
+        sign-on; `invalid-reason-code` on a sign-off (a reason only the system names, or no reason at all).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://errors.equipment-management.warehouse-systems.dev/invalid-reason-code
+            title: The sign-off reason is not one a person may name
+            status: 422
+            detail: "the session end reason is not one this command accepts: \"SESSION_EXPIRED\" is not OPERATOR or SUPERVISOR"
+            instance: /equipment-sessions/0194f3c2-7b1a-7c3e-aa5d-000000000001/sign-offs
+    PolicyConflict:
+      description: |
+        A conflict, all RETRYABLE: `concurrent-update` (the version is not the stored one: read the policy again),
+        `licence-feed-not-live` (the licence check cannot be turned on before the feed has delivered); and
+        `idempotency-key-reused`.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://errors.equipment-management.warehouse-systems.dev/licence-feed-not-live
+            title: The licence feed has not delivered yet
+            status: 409
+            detail: the licence check cannot be turned on until the licence feed has delivered
+            instance: /sites/WH1/equipment-policy
+    PolicyUnprocessable:
+      description: "`invalid-policy` (FINAL): `inspection_validity_hours` or `session_max_hours` outside 1 to 24."
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://errors.equipment-management.warehouse-systems.dev/invalid-policy
+            title: The policy is invalid
+            status: 422
+            detail: "the policy is invalid: inspection_validity_hours must be 1..24"
+            instance: /sites/WH1/equipment-policy
     PayloadTooLarge:
       description: |
         The request body is over 64 KiB (`payload-too-large`), by its declared length or by what was read. Nothing is stored
@@ -1059,6 +1917,233 @@ components:
           type: array
           items: { $ref: "#/components/schemas/EquipmentUnit" }
         nextCursor: { type: string, description: The cursor of the next page; absent on the last page. }
+    TemplateIdentifier:
+      type: string
+      description: The id of a checklist, 1 to 40 characters of a-z 0-9 -, starting with a lower-case letter or digit.
+      minLength: 1
+      maxLength: 40
+      pattern: "^[a-z0-9][a-z0-9-]*$"
+    ItemCode:
+      type: string
+      description: The code of an item of a checklist, 1 to 40 characters of a-z 0-9 -, starting with a lower-case letter or digit; unique within a checklist.
+      minLength: 1
+      maxLength: 40
+      pattern: "^[a-z0-9][a-z0-9-]*$"
+    AssociateId:
+      type: string
+      description: An opaque associate id, 1 to 64 bytes of valid UTF-8 without a control character. No name, no other personal data.
+      minLength: 1
+      maxLength: 64
+    StationId:
+      type: string
+      description: An opaque station id, 1 to 64 bytes of valid UTF-8 without a control character.
+      minLength: 1
+      maxLength: 64
+    Answer:
+      type: string
+      description: The answer to one item. A code, never text.
+      enum: [OK, DEFECT, NOT_APPLICABLE]
+    InspectionResult:
+      type: string
+      description: "`FAIL` when a required item is answered `DEFECT`, `PASS` otherwise."
+      enum: [PASS, FAIL]
+    SessionStatus:
+      type: string
+      enum: [ACTIVE, ENDED]
+    SessionEndReason:
+      type: string
+      description: |
+        Why a session ended. `OPERATOR` and `SUPERVISOR` are a person's sign-off; the others are the system's: the session cap
+        (`SESSION_EXPIRED`), a licence that no longer holds (`LICENCE_REVOKED`, `LICENCE_EXPIRED`), or the unit leaving
+        service (`UNIT_OUT_OF_SERVICE`: a defect report, a failed inspection or taking the unit out of service).
+      enum: [OPERATOR, SUPERVISOR, SESSION_EXPIRED, LICENCE_REVOKED, LICENCE_EXPIRED, UNIT_OUT_OF_SERVICE]
+    ChecklistItemRequest:
+      type: object
+      additionalProperties: false
+      required: [item_code, text]
+      properties:
+        item_code: { $ref: "#/components/schemas/ItemCode" }
+        text: { type: string, minLength: 1, maxLength: 200, description: The author's wording, 1 to 200 characters without a control character. }
+        required: { type: boolean, default: false, description: A required item must be answered and a `DEFECT` on it fails the inspection. }
+        allow_not_applicable: { type: boolean, default: false }
+    PublishTemplateRequest:
+      type: object
+      description: The content of a version; its id and number are the path's. A member the schema does not name is `400 malformed-request-body`.
+      additionalProperties: false
+      required: [title, items]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 80 }
+        items:
+          type: array
+          minItems: 1
+          maxItems: 60
+          items: { $ref: "#/components/schemas/ChecklistItemRequest" }
+    ChecklistItem:
+      type: object
+      required: [item_code, text, required, allow_not_applicable]
+      properties:
+        item_code: { $ref: "#/components/schemas/ItemCode" }
+        text: { type: string }
+        required: { type: boolean }
+        allow_not_applicable: { type: boolean }
+    ChecklistTemplate:
+      type: object
+      required: [template_id, version, title, items, published_at]
+      properties:
+        template_id: { $ref: "#/components/schemas/TemplateIdentifier" }
+        version: { type: integer, minimum: 1 }
+        title: { type: string }
+        items:
+          type: array
+          description: In the author's order.
+          items: { $ref: "#/components/schemas/ChecklistItem" }
+        published_at: { type: string, format: date-time }
+    ChecklistTemplateSummary:
+      type: object
+      required: [template_id, latest_version, title, item_count, published_at]
+      properties:
+        template_id: { $ref: "#/components/schemas/TemplateIdentifier" }
+        latest_version: { type: integer, minimum: 1 }
+        title: { type: string }
+        item_count: { type: integer, minimum: 1 }
+        published_at: { type: string, format: date-time, description: When the latest version was published. }
+    ChecklistTemplatePage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ChecklistTemplateSummary" }
+        nextCursor: { type: string, description: The cursor of the next page; absent on the last page. }
+    SubmitInspectionRequest:
+      type: object
+      description: The answers of one inspection. A member the schema does not name is `400 malformed-request-body`.
+      additionalProperties: false
+      required: [associate_id, template_version, answers]
+      properties:
+        associate_id: { $ref: "#/components/schemas/AssociateId" }
+        template_version: { type: integer, minimum: 1, maximum: 2147483647, description: The version of the checklist that was answered; it must be the one the unit's type pins. }
+        answers:
+          type: object
+          description: One answer per item code. Every required item is answered; no item the checklist does not have.
+          propertyNames: { $ref: "#/components/schemas/ItemCode" }
+          additionalProperties: { $ref: "#/components/schemas/Answer" }
+    Inspection:
+      type: object
+      description: A stored inspection. Codes only.
+      required: [inspection_id, unit_id, site, template_id, template_version, associate_id, answers, result, failed_item_codes, advisory_item_codes, recorded_at]
+      properties:
+        inspection_id: { type: string, description: A canonical lower-case version 7 UUID, minted here. }
+        unit_id: { type: string }
+        site: { type: string }
+        template_id: { $ref: "#/components/schemas/TemplateIdentifier" }
+        template_version: { type: integer, minimum: 1 }
+        associate_id: { $ref: "#/components/schemas/AssociateId" }
+        answers:
+          type: object
+          additionalProperties: { $ref: "#/components/schemas/Answer" }
+        result: { $ref: "#/components/schemas/InspectionResult" }
+        failed_item_codes:
+          type: array
+          description: The required items answered `DEFECT`, sorted; empty for a PASS.
+          items: { $ref: "#/components/schemas/ItemCode" }
+        advisory_item_codes:
+          type: array
+          description: The optional items answered `DEFECT`, sorted.
+          items: { $ref: "#/components/schemas/ItemCode" }
+        recorded_at: { type: string, format: date-time }
+    InspectionRecorded:
+      description: An inspection as it was just recorded, with what it did to the unit.
+      allOf:
+        - $ref: "#/components/schemas/Inspection"
+        - type: object
+          required: [unit_code, unit_status, unit_version]
+          properties:
+            unit_code: { $ref: "#/components/schemas/UnitCode" }
+            unit_status: { $ref: "#/components/schemas/UnitStatus" }
+            unit_version: { type: integer, format: int64, minimum: 1 }
+            valid_until: { type: string, format: date-time, description: The end of the pass at the site's validity window; present for a PASS only. }
+    InspectionPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Inspection" }
+        nextCursor: { type: string, description: The cursor of the next page; absent on the last page. }
+    SignOnRequest:
+      type: object
+      description: A member the schema does not name is `400 malformed-request-body`.
+      additionalProperties: false
+      required: [associate_id]
+      properties:
+        associate_id: { $ref: "#/components/schemas/AssociateId" }
+        station_id: { $ref: "#/components/schemas/StationId" }
+    SignOffRequest:
+      type: object
+      description: A member the schema does not name is `400 malformed-request-body`.
+      additionalProperties: false
+      properties:
+        reason_code:
+          type: string
+          description: "`OPERATOR` (the default) or `SUPERVISOR`; any other value is `422 invalid-reason-code`."
+          enum: [OPERATOR, SUPERVISOR]
+    SessionLimits:
+      type: object
+      description: The limits of the unit's type at sign-on that a consumer needs. A limit the type does not set is left out.
+      properties:
+        max_load_kg: { type: integer, minimum: 1 }
+        positions: { type: integer, minimum: 1 }
+    Session:
+      type: object
+      required: [session_id, unit_id, site, unit_code, type_code, associate_id, capabilities, status, started_at, version]
+      properties:
+        session_id: { type: string, description: A canonical lower-case version 7 UUID, minted here. }
+        unit_id: { type: string }
+        site: { type: string }
+        unit_code: { $ref: "#/components/schemas/UnitCode" }
+        type_code: { $ref: "#/components/schemas/TypeCode" }
+        associate_id: { $ref: "#/components/schemas/AssociateId" }
+        station_id: { $ref: "#/components/schemas/StationId" }
+        capabilities:
+          type: array
+          description: The grants of the unit's type at sign-on; always includes `equip:<type_code>`.
+          items: { $ref: "#/components/schemas/Capability" }
+        limits: { $ref: "#/components/schemas/SessionLimits" }
+        status: { $ref: "#/components/schemas/SessionStatus" }
+        started_at: { type: string, format: date-time }
+        ended_at: { type: string, format: date-time, description: Present once the session has ended. }
+        ended_reason: { $ref: "#/components/schemas/SessionEndReason" }
+        version: { type: integer, format: int64, minimum: 1 }
+    SessionPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Session" }
+        nextCursor: { type: string, description: The cursor of the next page; absent on the last page. }
+    ChangeSitePolicyRequest:
+      type: object
+      description: The whole policy again and the version the caller read. A member the schema does not name is `400 malformed-request-body`.
+      additionalProperties: false
+      required: [licence_check, pre_use_gate, inspection_validity_hours, session_max_hours, version]
+      properties:
+        licence_check: { type: boolean, description: "Sign-on checks the licence copy when the type names a qualification. Cannot be turned on before the licence feed has delivered (`409 licence-feed-not-live`)." }
+        pre_use_gate: { type: boolean, description: Sign-on refuses a unit with no fresh pre-use pass when its type requires one. }
+        inspection_validity_hours: { type: integer, minimum: 1, maximum: 24 }
+        session_max_hours: { type: integer, minimum: 1, maximum: 24 }
+        version: { type: integer, format: int64, minimum: 0 }
+    SitePolicy:
+      type: object
+      required: [site, licence_check, pre_use_gate, inspection_validity_hours, session_max_hours, version]
+      properties:
+        site: { type: string }
+        licence_check: { type: boolean }
+        pre_use_gate: { type: boolean }
+        inspection_validity_hours: { type: integer, minimum: 1, maximum: 24 }
+        session_max_hours: { type: integer, minimum: 1, maximum: 24 }
+        version: { type: integer, format: int64, minimum: 0, description: 0 is the default of a site that stored none. }
     Problem:
       type: object
       description: An RFC 7807 problem document.
@@ -1069,3 +2154,4 @@ components:
         status: { type: integer }
         detail: { type: string }
         instance: { type: string, description: The request path. }
+        inspection_valid_until: { type: string, format: date-time, description: "Only on `inspection-required`, and only when the unit has a pass that went stale: the instant the last pass stopped holding." }

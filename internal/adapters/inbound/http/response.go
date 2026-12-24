@@ -8,6 +8,9 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
+
+	"github.com/claudioed/equipment-management/internal/domain/session"
 )
 
 // maxBodyBytes bounds a request body; every body here is a few KB at most.
@@ -25,6 +28,9 @@ type problemDetail struct {
 	Status   int    `json:"status"`
 	Detail   string `json:"detail"`
 	Instance string `json:"instance"`
+	// InspectionValidUntil is a problem member of inspection-required: the instant the unit's last pass stopped holding,
+	// present only when the unit has a pass that went stale.
+	InspectionValidUntil *time.Time `json:"inspection_valid_until,omitempty"`
 }
 
 // writeJSON encodes v as the response body with the given status code.
@@ -64,7 +70,13 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	if p.retryAfter != "" {
 		w.Header().Set("Retry-After", p.retryAfter)
 	}
-	writeProblemBody(w, p, problemDetail{Type: problemBaseURI + p.slug, Title: p.title, Status: p.status, Detail: detail, Instance: r.URL.EscapedPath()})
+	body := problemDetail{Type: problemBaseURI + p.slug, Title: p.title, Status: p.status, Detail: detail, Instance: r.URL.EscapedPath()}
+	var required *session.InspectionRequired
+	if errors.As(err, &required) && required.HasPass {
+		until := required.ValidUntil.UTC()
+		body.InspectionValidUntil = &until
+	}
+	writeProblemBody(w, p, body)
 }
 
 // writeProblem writes p with an explicit detail.

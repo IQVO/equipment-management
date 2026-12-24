@@ -82,6 +82,44 @@ func pathTypeCode(r *http.Request) (string, error) {
 	return raw, nil
 }
 
+// pathTemplateID reads {template_id} and validates it as a checklist id.
+func pathTemplateID(r *http.Request) (string, error) {
+	raw, err := pathParam(r, "template_id")
+	if err != nil {
+		return "", err
+	}
+	if _, err := shared.NewTemplateID(raw); err != nil {
+		return "", invalidPath("template_id", err)
+	}
+	return raw, nil
+}
+
+// pathTemplateVersion reads {version} of a checklist: a whole number from 1 to 2147483647 written in digits only, so one
+// version has one spelling. Anything else names no version and is a refusal of the path, not a version that is missing.
+func pathTemplateVersion(r *http.Request) (int, error) {
+	raw, err := pathParam(r, "version")
+	if err != nil {
+		return 0, err
+	}
+	n, perr := strconv.ParseUint(raw, 10, 31)
+	if perr != nil || n < 1 || raw[0] == '0' {
+		return 0, invalidPath("version", errors.New("must be a whole number from 1 to 2147483647"))
+	}
+	return int(n), nil
+}
+
+// pageQuery reads the limit and the cursor of a list; a parameter that is neither of them nor one of others is refused.
+func pageQuery(r *http.Request, others ...string) (cursor string, limit int, err error) {
+	if name := unknownParam(r, append([]string{"limit", "cursor"}, others...)...); name != "" {
+		return "", 0, errUnknownQuery(name)
+	}
+	if cursor, err = singleQuery(r, "cursor"); err != nil {
+		return "", 0, err
+	}
+	limit, err = queryLimit(r)
+	return cursor, limit, err
+}
+
 // rejectBadQuery answers 400 for a query string that does not parse (a bad percent escape): net/url would otherwise
 // drop the pair silently and the request would be read as if the parameter were absent.
 func rejectBadQuery(next http.Handler) http.Handler {
