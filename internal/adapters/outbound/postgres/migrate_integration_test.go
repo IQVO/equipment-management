@@ -4,9 +4,11 @@ package postgres_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
+	"github.com/golang-migrate/migrate/v4"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/claudioed/equipment-management/internal/adapters/outbound/postgres"
@@ -122,7 +124,7 @@ func TestEachMigrationStepsDownAndUpAlone(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _, _ = m.Close() }()
-			if err := m.Migrate(c.version); err != nil {
+			if err := m.Migrate(c.version); err != nil && !errors.Is(err, migrate.ErrNoChange) {
 				t.Fatalf("to %d: %v", c.version, err)
 			}
 			if err := m.Steps(-1); err != nil {
