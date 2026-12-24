@@ -1,8 +1,11 @@
 package session
 
 import (
+	"time"
+
 	"github.com/claudioed/equipment-management/internal/domain/equipment"
 	"github.com/claudioed/equipment-management/internal/domain/licence"
+	"github.com/claudioed/equipment-management/internal/domain/policy"
 )
 
 // Status is the closed set of states a session is in.
@@ -65,4 +68,19 @@ func ReasonForLicence(v licence.Verdict) (Reason, bool) {
 		return ReasonLicenceRevoked, true
 	}
 	return "", false
+}
+
+// LicenceEnds reports whether a session of a unit of type t must end now because of the associate's licence, and
+// why. It must when the site checks licences, the type names a licence and st, the copy of the associate's standing
+// for that qualification at now, says it is not valid (ReasonForLicence); st is nil when the copy has no row for
+// the key, which is Missing. A standing of another qualification than the type's says nothing about this session.
+// It is the rule a revoke, a grant that changes the window and the expiry timer share.
+func LicenceEnds(now time.Time, t *equipment.Type, p *policy.Policy, st *licence.Standing) (Reason, bool) {
+	if !p.LicenceCheck() || t.Licence() == "" {
+		return "", false
+	}
+	if st != nil && st.Qualification() != t.Licence() {
+		return "", false
+	}
+	return ReasonForLicence(licence.Decide(st, now))
 }
