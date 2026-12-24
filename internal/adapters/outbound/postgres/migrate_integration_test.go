@@ -15,14 +15,14 @@ import (
 	"github.com/claudioed/equipment-management/internal/testing/pgtest"
 )
 
-// allTables is every table the three migrations create, golang-migrate's own bookkeeping table aside.
+// allTables is every table the four migrations create, golang-migrate's own bookkeeping table aside.
 var allTables = []string{
 	"equipment_types", "equipment_units", "checklist_templates", "inspections",
-	"site_policies", "equipment_sessions", "licence_standings", "licence_feed_state", "processed_events",
+	"site_policies", "equipment_sessions", "licence_standings", "licence_feed_state", "processed_events", "idempotency_keys",
 }
 
 // latestMigration is the version of the newest migration pair in migrations/.
-const latestMigration = 3
+const latestMigration = 4
 
 func tableExists(ctx context.Context, t *testing.T, conn *pgx.Conn, table string) bool {
 	t.Helper()
@@ -149,6 +149,7 @@ func requireTables(ctx context.Context, t *testing.T, conn *pgx.Conn, tables []s
 // Each migration steps down and up on its own and leaves the ones before it alone.
 func TestEachMigrationStepsDownAndUpAlone(t *testing.T) {
 	for _, c := range []stepCase{
+		{"0004", 4, []string{"idempotency_keys"}, []string{"equipment_types", "equipment_units", "checklist_templates", "inspections", "site_policies", "equipment_sessions", "licence_standings", "licence_feed_state", "processed_events"}},
 		{"0003", 3, []string{"site_policies", "equipment_sessions", "licence_standings", "licence_feed_state", "processed_events"}, []string{"equipment_types", "equipment_units", "checklist_templates", "inspections"}},
 		{"0002", 2, []string{"checklist_templates", "inspections"}, []string{"equipment_types", "equipment_units"}},
 		{"0001", 1, []string{"equipment_types", "equipment_units"}, nil},
@@ -225,7 +226,7 @@ func TestMigrationsGiveEveryKeyByteOrderCollation(t *testing.T) {
 	for _, c := range []struct{ table, column string }{
 		{"equipment_types", "code"}, {"equipment_units", "id"}, {"equipment_units", "site"}, {"equipment_units", "code"}, {"equipment_units", "type_code"},
 		{"inspections", "id"}, {"equipment_sessions", "id"}, {"equipment_sessions", "unit_id"}, {"equipment_sessions", "associate_id"},
-		{"site_policies", "site"}, {"licence_standings", "associate_id"}, {"licence_standings", "qualification"}, {"processed_events", "event_id"},
+		{"site_policies", "site"}, {"licence_standings", "associate_id"}, {"licence_standings", "qualification"}, {"processed_events", "event_id"}, {"idempotency_keys", "key"},
 	} {
 		var got *string
 		if err := conn.QueryRow(ctx, `SELECT collation_name FROM information_schema.columns WHERE table_name = $1 AND column_name = $2`, c.table, c.column).Scan(&got); err != nil || got == nil || *got != "C" {
@@ -240,7 +241,7 @@ func TestMigrationsStoreEveryInstantAsATimestamptz(t *testing.T) {
 	for _, c := range []struct{ table, column string }{
 		{"equipment_units", "out_of_service_since"}, {"equipment_units", "last_pass_at"}, {"inspections", "recorded_at"},
 		{"checklist_templates", "published_at"}, {"equipment_sessions", "started_at"}, {"equipment_sessions", "ended_at"},
-		{"licence_standings", "valid_from"}, {"licence_standings", "valid_until"}, {"licence_feed_state", "last_applied_at"}, {"processed_events", "processed_at"},
+		{"licence_standings", "valid_from"}, {"licence_standings", "valid_until"}, {"licence_feed_state", "last_applied_at"}, {"processed_events", "processed_at"}, {"idempotency_keys", "created_at"},
 	} {
 		var got string
 		if err := conn.QueryRow(ctx, `SELECT data_type FROM information_schema.columns WHERE table_name = $1 AND column_name = $2`, c.table, c.column).Scan(&got); err != nil || got != "timestamp with time zone" {

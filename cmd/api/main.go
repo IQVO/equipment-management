@@ -1,11 +1,24 @@
-// Command api is equipment-management's composition root. For now it serves liveness only; the real
-// adapters (Postgres, REST, the outbox relay) are wired in by the pull requests that add them.
+// Command api is equipment-management's composition root: it wires the environment into the real adapters (Postgres
+// through pgx), the adapters into the use cases and the use cases into the REST router. There is no in-memory mode:
+// Postgres is the only runtime.
 //
 // Environment:
 //
-//	HTTP_ADDR   listen address (default :8080)
+//	DATABASE_URL                 Postgres DSN (REQUIRED)
+//	MIGRATIONS_DATABASE_URL      direct DSN for the boot migrations (default DATABASE_URL)
+//	HTTP_ADDR                    listen address (default :8080)
+//	SHUTDOWN_DRAIN_DELAY         wait after /readyz flips to 503 before closing (default 5s, 0s to 5m)
+//	IDEMPOTENCY_PURGE_INTERVAL   how often expired Idempotency-Key answers are purged (default 1h, up to 24h)
+//	LOG_LEVEL                    debug|info|warn|error (default info)
+//	OTEL_SERVICE_NAME            service.name of spans and metrics (default equipment-management)
+//	OTEL_EXPORTER_OTLP_ENDPOINT  Collector OTLP/gRPC endpoint, host:port or URL (default localhost:4317)
+//	SERVICE_VERSION              service.version of spans and metrics (default dev)
+//	ENVIRONMENT                  deployment.environment.name of spans and metrics (default local)
 //
-// GET /healthz answers 200 while the process runs. SIGINT and SIGTERM drain the listener and exit 0.
+// A missing mandatory variable is a boot error naming it, raised before the listener binds. The embedded migrations run
+// at boot. GET /readyz is 200 only while Postgres answers a ping (verdict cached 3s); on SIGTERM it flips to 503 first,
+// the process waits the drain delay, drains HTTP, stops the purge loop after its pass in flight and closes the pool
+// last.
 package main
 
 import (
@@ -17,63 +30,123 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
+
+	inboundhttp "github.com/claudioed/equipment-management/internal/adapters/inbound/http"
+	"github.com/claudioed/equipment-management/internal/adapters/outbound/telemetry"
 )
 
-// shutdownTimeout bounds the HTTP server's graceful drain.
-const shutdownTimeout = 10 * time.Second
+// drainTimeout bounds the HTTP server's graceful drain.
+const drainTimeout = 10 * time.Second
 
 func main() { os.Exit(realMain()) }
 
 // realMain is main with a return code, so deferred cleanups run before the exit.
 func realMain() int {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	if err := run(ctx, os.Getenv, nil); err != nil {
-		slog.Error("equipment-management api exited with error", "error", err)
+	if err := run(context.Background()); err != nil {
+		newLogger("info").Error("equipment-management api exited with error", "error", err)
 		return 1
 	}
 	return 0
 }
 
-// run serves until ctx is cancelled. onListen, when set, receives the bound address once the listener
-// is up (a test binds ":0"). A clean stop returns nil.
-func run(ctx context.Context, getenv func(string) string, onListen func(addr string)) error {
-	addr := getenv("HTTP_ADDR")
-	if addr == "" {
-		addr = ":8080"
-	}
-	ln, err := net.Listen("tcp", addr)
+// run boots the service from the process environment and serves until SIGINT/SIGTERM or until ctx is cancelled. A
+// clean stop returns nil.
+func run(ctx context.Context) error { return runWith(ctx, os.Getenv, nil) }
+
+// runWith is run with the environment and a listen hook injected: onListen, when set, receives the bound address once
+// the listener is up (a test binds ":0").
+func runWith(ctx context.Context, getenv func(string) string, onListen func(addr string)) error {
+	cfg, err := loadConfig(getenv)
 	if err != nil {
-		return fmt.Errorf("listen on %q: %w", addr, err)
+		return err
 	}
-	srv := &http.Server{Handler: newMux(), ReadHeaderTimeout: 5 * time.Second}
+	logger := newLogger(cfg.logLevel)
+	slog.SetDefault(logger)
+	stopTelemetry, err := startTelemetry(logger, cfg)
+	if err != nil {
+		return err
+	}
+	defer stopTelemetry()
+
+	app, err := wire(ctx, cfg, logger)
+	if err != nil {
+		return err
+	}
+	// Deferred calls run last-in first-out: the purge finishes its pass and only then the pool closes; all of it comes
+	// after the HTTP drain that serveUntilDone does.
+	defer stopBackgroundThenClosePool(app.backgroundStops(ctx, cfg), app.pool.Close)
+
+	ln, err := net.Listen("tcp", cfg.httpAddr)
+	if err != nil {
+		return fmt.Errorf("listen on %s: %w", cfg.httpAddr, err)
+	}
 	if onListen != nil {
 		onListen(ln.Addr().String())
 	}
-	errc := make(chan error, 1)
-	go func() { errc <- srv.Serve(ln) }()
-	select {
-	case err := <-errc:
-		if errors.Is(err, http.ErrServerClosed) {
-			return nil
-		}
-		return err
-	case <-ctx.Done():
-	}
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		return fmt.Errorf("drain http server: %w", err)
-	}
-	return nil
+	return serveUntilDone(ctx, logger, app.server, ln, app.readiness, cfg.drainDelay)
 }
 
-func newMux() *http.ServeMux {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
-	return mux
+// serveUntilDone serves httpServer on ln until ctx is cancelled, SIGINT or SIGTERM arrives, or the listener fails, then
+// stops in the fleet order: (1) /readyz flips to 503, (2) wait the drain delay, (3) drain HTTP; the caller's deferred
+// stop of the purge loop and close of the pool run after all of it.
+func serveUntilDone(ctx context.Context, logger *slog.Logger, httpServer *http.Server, ln net.Listener, readiness *inboundhttp.Readiness, drainDelay time.Duration) error {
+	errCh := make(chan error, 1)
+	go func() {
+		logger.Info("http server listening", "addr", ln.Addr().String())
+		if err := httpServer.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+	}()
+	sigCtx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	select {
+	case err := <-errCh:
+		return err
+	case <-sigCtx.Done():
+	}
+	readiness.SetNotReady()
+	if drainDelay > 0 {
+		logger.Info("readiness flipped to not-ready; waiting for traffic to drain", "drain_delay", drainDelay.String())
+		time.Sleep(drainDelay)
+	}
+	drainCtx, cancel := context.WithTimeout(context.Background(), drainTimeout)
+	defer cancel()
+	return httpServer.Shutdown(drainCtx)
+}
+
+// startTelemetry brings OpenTelemetry up and returns the flush func to defer. Export is non-blocking: an unreachable
+// Collector costs telemetry, never availability (the deployment environment comes from ENVIRONMENT, read by
+// telemetry.Setup). It runs before the router is built: the request-duration histogram binds the global MeterProvider
+// at construction.
+func startTelemetry(logger *slog.Logger, cfg config) (func(), error) {
+	flush, err := telemetry.Setup(context.Background(), cfg.serviceName, cfg.serviceVersion, cfg.otlpEndpoint)
+	if err != nil {
+		return nil, fmt.Errorf("telemetry: %w", err)
+	}
+	return func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := flush(ctx); err != nil {
+			logger.Warn("telemetry flush failed on exit", "error", err)
+		}
+	}, nil
+}
+
+// newLogger builds the JSON logger, correlated with the active span; LOG_LEVEL debug|info|warn|warning|error.
+func newLogger(level string) *slog.Logger {
+	var lvl slog.Level
+	switch strings.ToLower(level) {
+	case "debug":
+		lvl = slog.LevelDebug
+	case "warn", "warning":
+		lvl = slog.LevelWarn
+	case "error":
+		lvl = slog.LevelError
+	default:
+		lvl = slog.LevelInfo
+	}
+	return slog.New(telemetry.WithTraceContext(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl})))
 }

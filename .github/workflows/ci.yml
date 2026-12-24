@@ -274,6 +274,45 @@ jobs:
         run: govulncheck ./...
 
   # ============================================================
+  # CLASSIFICATION: CONTRACT TESTING (OpenAPI / Schemathesis)
+  # ============================================================
+  # Property-based contract testing: boots the REAL cmd/api and generates valid AND invalid requests for every
+  # operation in apis/openapi.yaml, asserting response conformance (status codes, content types, response schemas;
+  # positive data accepted, negative data rejected). Catches spec/implementation drift the example-based suites (unit,
+  # httptest, BDD) cannot see. Same invocation as scripts/contract-test.sh. The service has no in-memory mode: the job
+  # runs against a Postgres service container and the script waits for /readyz.
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: equipment
+          POSTGRES_PASSWORD: equipment
+          POSTGRES_DB: equipment
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U equipment"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+      - name: Install Schemathesis (pinned)
+        run: python3 -m pip install --require-hashes -r .github/requirements/schemathesis.txt
+      - name: Contract tests (Schemathesis over apis/openapi.yaml)
+        env:
+          DATABASE_URL: "postgres://equipment:equipment@localhost:5432/equipment?sslmode=disable"
+        run: ./scripts/contract-test.sh
+
+  # ============================================================
   # CLASSIFICATION: LINTERS & STATIC ANALYSIS (architecture fitness)
   # ============================================================
   arch-test:
@@ -495,6 +534,7 @@ jobs:
       - prop-fuzz
       - mutation-fast
       - pinned-contracts
+      - contract
       - vuln
       - arch-test
       - spec-breaking

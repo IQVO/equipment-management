@@ -16,7 +16,7 @@ func newEnv(t *testing.T) repocontract.Env {
 	s := memory.NewStore()
 	return repocontract.Env{
 		Types: s.Types(), Units: s.Units(), Templates: s.Templates(), Inspections: s.Inspections(), Policies: s.Policies(),
-		Sessions: s.Sessions(), Licences: s.Licences(), Feed: s.Feed(), Processed: s.Processed(), UoW: s, Events: s,
+		Sessions: s.Sessions(), Licences: s.Licences(), Feed: s.Feed(), Processed: s.Processed(), Idempotency: s.Idempotency(), UoW: s, Events: s,
 		Recorded: func(*testing.T) []string { return s.EventNames() },
 	}
 }

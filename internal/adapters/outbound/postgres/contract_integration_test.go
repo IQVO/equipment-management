@@ -19,7 +19,7 @@ func envOn(t *testing.T, pool *pgxpool.Pool) repocontract.Env {
 	return repocontract.Env{
 		Types: postgres.NewTypeRepo(pool), Units: postgres.NewUnitRepo(pool), Templates: postgres.NewTemplateRepo(pool),
 		Inspections: postgres.NewInspectionRepo(pool), Policies: postgres.NewPolicyRepo(pool), Sessions: postgres.NewSessionRepo(pool),
-		Licences: postgres.NewLicenceRepo(pool), Feed: postgres.NewLicenceFeed(pool), Processed: postgres.NewProcessedEvents(pool),
+		Licences: postgres.NewLicenceRepo(pool), Feed: postgres.NewLicenceFeed(pool), Processed: postgres.NewProcessedEvents(pool), Idempotency: postgres.NewIdempotencyStore(pool),
 		UoW: watched(t, pool), Events: sink, Recorded: sink.names,
 	}
 }

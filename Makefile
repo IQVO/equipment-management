@@ -36,7 +36,7 @@ MUTATION_FULL_PKG  := ./internal/domain
 
 .DEFAULT_GOAL := help
 
-.PHONY: help build vet fmt fmt-check lint test coverage integration bdd arch-test mutation mutation-full vuln prop fuzz-smoke check check-all
+.PHONY: help build vet fmt fmt-check lint test coverage integration bdd contract arch-test mutation mutation-full vuln prop fuzz-smoke check check-all
 
 help:
 	@echo "equipment-management — local quality gate (targets mirror .github/workflows/ci.yml)"
@@ -52,6 +52,8 @@ help:
 	@echo "  integration    go test -tags=integration ./... -race -count=1"
 	@echo "                 (testcontainers boots its own Postgres/Kafka; needs only Docker; not in check)"
 	@echo "  bdd            go test ./... -run TestFeatures -v — godog/Gherkin acceptance"
+	@echo "  contract       scripts/contract-test.sh (Schemathesis vs apis/openapi.yaml; boots the service against a"
+	@echo "                 real Postgres: set DATABASE_URL; needs st: pip install 'schemathesis==4.28.0')"
 	@echo "  arch-test      go test ./internal/architecture/... -v — hexagonal fitness"
 	@echo "  mutation       gremlins on each of $(MUTATION_FAST_PKGS) — the blocking PR gate"
 	@echo "  mutation-full  gremlins on $(MUTATION_FULL_PKG) — the exhaustive scheduled run"
@@ -117,6 +119,11 @@ integration:
 
 bdd:
 	$(GO) test ./... -run TestFeatures -v
+
+# Property-based contract tests against apis/openapi.yaml: mirrors the `contract` CI job. Not part of check/check-all
+# (needs Python tooling installed); CI runs it as its own job on every push and PR.
+contract: ## scripts/contract-test.sh (Schemathesis property-based contract tests)
+	./scripts/contract-test.sh
 
 arch-test:
 	$(GO) test ./internal/architecture/... -v
