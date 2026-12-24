@@ -2,34 +2,50 @@ package features_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cucumber/godog"
 
 	inboundhttp "github.com/claudioed/equipment-management/internal/adapters/inbound/http"
 	"github.com/claudioed/equipment-management/internal/adapters/outbound/memory"
+	"github.com/claudioed/equipment-management/internal/application/housekeeping"
 	"github.com/claudioed/equipment-management/internal/application/usecases"
+	"github.com/claudioed/equipment-management/internal/application/views"
 )
 
-// restBackend builds the handler a REST scenario talks to. The default is the real router over the in-memory twin; the
+// restApp is what a REST scenario talks to: the router, a way to move the clock the use cases and the idempotency
+// store read, and the sweep pass the loop of cmd/api runs on its timer (the same housekeeping.SessionSweeper).
+type restApp struct {
+	handler http.Handler
+	advance func(time.Duration)
+	sweep   func(context.Context) (views.SweepView, error)
+}
+
+// restBackend builds the app a REST scenario talks to. The default is the real router over the in-memory twin; the
 // integration build swaps in the same router over a real Postgres (rest_postgres_integration_test.go).
-var restBackend = func(*testing.T) http.Handler { return twinHandler() }
+var restBackend = func(*testing.T) restApp { return twinApp() }
 
 // currentT is the test the running suite belongs to; the Postgres backend needs it to make a database per scenario.
 var currentT *testing.T
 
-func twinHandler() http.Handler {
+func twinApp() restApp {
 	s, clock := memory.NewStore(), memory.NewFixedClock(clockStart)
 	svc := usecases.NewService(usecases.Deps{
 		Types: s.Types(), Units: s.Units(), Templates: s.Templates(), Inspections: s.Inspections(), Policies: s.Policies(),
 		Sessions: s.Sessions(), Licences: s.Licences(), Feed: s.Feed(), UoW: s, Clock: clock, Ids: memory.NewSeqIds(), Events: s,
 	})
-	return inboundhttp.NewRouter(&inboundhttp.Server{Service: svc, Idempotency: s.Idempotency(), UoW: s, Now: clock.Now})
+	return restApp{
+		handler: inboundhttp.NewRouter(&inboundhttp.Server{Service: svc, Idempotency: s.Idempotency(), UoW: s, Now: clock.Now}),
+		advance: clock.Advance,
+		sweep:   housekeeping.NewSessionSweeper(svc, nil).Pass,
+	}
 }
 
 // reply is one HTTP answer.
@@ -41,10 +57,15 @@ type reply struct {
 
 // restWorld is the per-scenario state of the REST scenarios.
 type restWorld struct {
+	app     restApp
 	handler http.Handler
 	last    reply
 	prev    reply
 	keys    int
+	// vars are the values a scenario remembered from an answer; {name} in a later path or body is replaced by them.
+	vars map[string]string
+	// swept is what the last pass of the session sweep did.
+	swept views.SweepView
 	// again is the last request a When step made, so "the same request again" and "the next page" can build on it.
 	again struct {
 		method, path, body string
@@ -52,17 +73,27 @@ type restWorld struct {
 	}
 }
 
-func newRestWorld() *restWorld { return &restWorld{} }
+func newRestWorld() *restWorld { return &restWorld{vars: map[string]string{}} }
+
+// subst replaces every remembered {name} in s by its value.
+func (r *restWorld) subst(s string) string {
+	for name, value := range r.vars {
+		s = strings.ReplaceAll(s, "{"+name+"}", value)
+	}
+	return s
+}
 
 // ensure makes the handler on first use, so a scenario without REST steps does not boot a backend.
 func (r *restWorld) ensure() {
 	if r.handler == nil {
-		r.handler = restBackend(currentT)
+		r.app = restBackend(currentT)
+		r.handler = r.app.handler
 	}
 }
 
 func (r *restWorld) send(method, path, key, body string, withBody bool) reply {
 	r.ensure()
+	path, body = r.subst(path), r.subst(body)
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	if withBody {
 		req.Header.Set("Content-Type", "application/json")
@@ -92,6 +123,7 @@ func registerRestSteps(sc *godog.ScenarioContext, r *restWorld) {
 	registerRestSetup(sc, r)
 	registerRestThen(sc, r)
 	registerRestLists(sc, r)
+	registerRestScenarioSteps(sc, r)
 }
 
 func registerRestSetup(sc *godog.ScenarioContext, r *restWorld) {
@@ -122,6 +154,10 @@ func registerRestWhen(sc *godog.ScenarioContext, r *restWorld) {
 	})
 	sc.Step(`^I POST to "([^"]*)" under key "([^"]*)":$`, func(path, key string, doc *godog.DocString) error {
 		r.request("POST", path, key, doc.Content, true)
+		return nil
+	})
+	sc.Step(`^I PUT "([^"]*)" under key "([^"]*)":$`, func(path, key string, doc *godog.DocString) error {
+		r.request("PUT", path, key, doc.Content, true)
 		return nil
 	})
 	sc.Step(`^I POST to "([^"]*)" without a key:$`, func(path string, doc *godog.DocString) error {
@@ -166,7 +202,7 @@ func registerRestThen(sc *godog.ScenarioContext, r *restWorld) {
 		return nil
 	})
 	sc.Step(`^the body member "([^"]*)" is "([^"]*)"$`, func(path, want string) error {
-		if got := fmt.Sprint(member(r.object(), path)); got != want {
+		if got, want := fmt.Sprint(member(r.object(), path)), r.subst(want); got != want {
 			return fmt.Errorf("%s = %q, want %q: %s", path, got, want, r.last.body)
 		}
 		return nil
