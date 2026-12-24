@@ -85,7 +85,9 @@
   another unit, licence (missing, expired, not yet valid), no fresh pass. Malformed ids are refused first; facts that
   contradict each other are `ErrInconsistentFacts`, not a refusal. `TakeOutOfService` and `ReportDefect` end the
   active session with `UNIT_OUT_OF_SERVICE` and take the unit out of service in one step. `ReasonForLicence` maps a
-  verdict to the reason a licence ends a session. See ADR 0004.
+  verdict to the reason a licence ends a session and `LicenceEnds` says whether a session in progress ends for the
+  licence (the site checks licences, the type names that qualification, the copy no longer says valid). Freshness is
+  `inspection.Fresh`. See ADR 0004.
 - **Policy** (`internal/domain/policy`, `Default`, `Change`): invalid hours are `ErrInvalidPolicy` and come before the
   guard, turning `licence_check` on while the feed has never delivered is `ErrLicenceFeedNotLive` (the application
   supplies the boolean), equal settings are no change (no version), any other change adds one to the version. See ADR
@@ -127,13 +129,27 @@ to the outbox port (`ports.EventSink`) after the save:
   published), `RedefineType` (takes the version the caller read; `ErrConcurrentUpdate`, `ErrTypeHasUnits`, `ErrNoChange`),
   `GetType`, `ListTypes`.
 - **Units:** `RegisterUnit` (site policy decides AVAILABLE or AWAITING_INSPECTION; `ErrTypeNotFound`,
-  `ErrUnitAlreadyRegistered`), `TakeUnitOutOfService` (a unit in use is `ErrUnitInUse` until the sessions exist),
-  `ReturnUnitToService`, `StartCharging`, `EndCharging`, `GetUnit` (with `InspectionValidUntil`), `ListUnits`.
+  `ErrUnitAlreadyRegistered`), `TakeUnitOutOfService` (a unit in use goes out of service through its session: the session
+  ends with `UNIT_OUT_OF_SERVICE` first, in the same unit of work), `ReportDefect` (the same for a unit in use, with the
+  reason `DEFECT_REPORTED`), `ReturnUnitToService`, `StartCharging`, `EndCharging`, `GetUnit` (with
+  `InspectionValidUntil`), `ListUnits`.
 - **Checklists:** `PublishTemplate` (a repeat is not an error: `Created` false), `GetTemplate`, `GetLatestTemplate`.
 - **Inspections:** `SubmitInspection` checks, in order, the type requires a check, the unit is not out of service, in use
   or charging, the version answered is the one the type pins; then `Submit`; then in one unit of work stores the
   inspection, applies the result to the unit (`RecordPass` or `RecordFail`) and appends `PreUseInspectionRecorded` and
   the unit's `AvailabilityChanged` when the status changed. A FAIL takes the unit out of service whatever the policy says.
   `GetInspection`, `ListInspections` (a unit's, newest first).
+- **Sessions:** `SignOn` (the design's refusals in their order; the licence row locked for share, then the unit; the
+  associate already on the unit gets their session back with `Created` false and no event; a refusal burns no id; events
+  `SignedOn` then the unit's `AvailabilityChanged`), `SignOff` (`OPERATOR` default or `SUPERVISOR`), `EndSession` (the
+  system's reasons `SESSION_EXPIRED`, `LICENCE_REVOKED`, `LICENCE_EXPIRED`), `GetSession`, `ListSessions`,
+  `GetActiveSessionForUnit`, `SweepSessions` (a pass over each site's sessions at their cap, one unit of work each, the
+  locks taken again and the session checked still due).
+- **Site policy:** `GetSitePolicy` (the default when none is stored), `ChangeSitePolicy` (the caller's version first, then
+  the domain's refusals; the licence feed's state comes from `ports.LicenceFeed`; equal settings store nothing).
+- **Licence copy:** `ApplyLicenceGrant`, `ApplyLicenceRevoke` (neutral in-process commands; `APPLIED`, `STALE_IGNORED`,
+  `TOMBSTONED`; an applied event records the feed and ends the session it breaks, `session.LicenceEnds`, in the same
+  unit of work). `ports.ProcessedEvents` has a twin and a contract and no caller yet.
 - **Refusals** are typed errors with a stable slug and a replay class: `usecases.Describe`, `usecases.Problems`.
-- **Not here yet:** sign-on and sign-off, the site policy use cases, the licence copy use cases, the defect report.
+- **Not here yet:** the timer for a licence that runs out mid-session, the sweep loop and its endpoint, the licence feed
+  consumer.

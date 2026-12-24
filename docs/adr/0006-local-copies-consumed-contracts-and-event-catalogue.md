@@ -54,9 +54,9 @@ against a contract and not against code.
    the retention of the topic is recorded as an assumption until it is measured. A flag keeps it off by default, and the
    first event applied is what records that the feed is live and lifts the guard of decision 5.
 8. **What is built before the producer exists.** The domain of the copy and of the policy guard
-   (ADRs 0004 and 0005) and, in the change that adds the sessions, the use cases that apply a grant and a revoke taking a
-   neutral in-process command, so that tests feed the copy directly. No consumer code, no consumed `type`, no variable in
-   the binary.
+   (ADRs 0004 and 0005) and the use cases that apply a grant and a revoke taking a neutral in-process command, so that
+   tests feed the copy directly ([ADR 0007](./0007-application-layer-and-ports.md) decision 23). No consumer code, no
+   consumed `type`, no variable in the binary.
 
 ### The published catalogue
 
@@ -76,8 +76,8 @@ against a contract and not against code.
    | `inspection` | `PreUseInspectionRecorded` | an inspection is recorded, pass or fail | the unit id | `PreUseInspectionRecorded` |
 
    The domain values are named without the `Equipment` prefix the wire names carry; the encoder of the events change adds it.
-   The first three are raised by the use cases of [ADR 0007](./0007-application-layer-and-ports.md) and the last by the
-   inspection use case there; the two session events come with the use cases for sessions.
+   The first three are raised by the use cases of [ADR 0007](./0007-application-layer-and-ports.md), the inspection event
+   by its inspection use case and the two session events by the session use cases there, in the order that ADR gives.
 10. **The ordering contract.** Every event about a unit carries the unit's `version` and its status after the command,
     and is keyed by the unit id, so the facts about one unit share a partition. Several events of one command carry the
     same version and the same final state. A consumer keeps the highest version per unit, treats an equal version as a

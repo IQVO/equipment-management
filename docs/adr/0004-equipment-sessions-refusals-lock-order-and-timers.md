@@ -53,7 +53,7 @@ per unit, at most one unit per associate, and no unit out of service with a sess
 | 5 | the associate is signed on to another unit | `ErrAssociateAlreadySignedOn` (`associate-already-signed-on`) |
 | 6 | the site checks licences, the type names one and the copy says it is not valid | `ErrLicenceMissing`, `ErrLicenceExpired` or `ErrLicenceNotYetValid` |
 | 7 | the site's gate is on, the type requires a check and the unit has no fresh pass | `ErrInspectionRequired` (`inspection-required`), carrying until when the last pass held, if there is one |
-| 8 | a unique index refuses the insert because of a race | mapped by the persistence layer to row 2 or row 5 |
+| 8 | a unique index refuses the insert because of a race | the store reports which rule broke and the application answers row 2 or row 5 |
 
    Malformed input (an associate or station that is not a valid opaque id, a session id that is not a UUID v7) is
    refused before any of these, as request validation. Every refusal is retryable: each depends on state that can
@@ -68,8 +68,8 @@ per unit, at most one unit per associate, and no unit out of service with a sess
    sign-on is allowed and whether the licence and the inspection were checked; `SignOn` does that and then starts the
    session and puts the unit in use, raising `SignedOn` and the unit's availability change.
 10. **Freshness is judged here, at sign-on.** A pass is fresh strictly before its instant plus the site's validity
-    in hours; at the limit it is stale. It is the same rule the inspection model states, kept in this package so the
-    decision does not depend on the inspection package. A type that names no licence and a type that does not
+    in hours; at the limit it is stale. The rule is the inspection package's (`inspection.Fresh`), which this decision
+    calls, so there is one rule. A type that names no licence and a type that does not
     require a check are never held to rows 6 and 7.
 
 ### Ending a session
@@ -86,7 +86,8 @@ per unit, at most one unit per associate, and no unit out of service with a sess
 13. **Why the licence reasons exist.** A revoked or missing licence, and an expired one, end a session in progress;
     the application, not this model, notices (a revoke event, a timer). `ReasonForLicence` maps the verdict to the
     reason so the rule lives in one place: expired is `LICENCE_EXPIRED`; missing, revoked and not yet valid are
-    `LICENCE_REVOKED`.
+    `LICENCE_REVOKED`. `LicenceEnds` adds the conditions under which a session in progress ends for it: the site checks
+    licences and the type names the qualification the copy is about.
 
 ### Events
 
@@ -141,8 +142,7 @@ per unit, at most one unit per associate, and no unit out of service with a sess
   one table in one place that a property test pins.
 - Taking a unit out of service while it is in use, and the defect report, now exist on the unit; callers must go
   through the session package's commands, or a session is left open on a unit that is out of service.
-- The freshness rule exists in two places (here and in the inspection model) until the application layer picks one;
-  both are tested at the boundary.
+- The freshness rule lives in the inspection package only; the boundary is tested there and at sign-on.
 - A sign-on from a unit awaiting its first pass is possible only while the gate is off; with the gate on the unit
   must be inspected first. Row 4 and row 7 give the same refusal for different states.
 - A long shift ends at the cap and the associate signs on again, which needs a fresh pass when the cap is longer than
