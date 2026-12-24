@@ -50,8 +50,9 @@ func (r units) Get(ctx context.Context, id shared.UnitID) (u *equipment.Unit, er
 	return u, err
 }
 
-// GetForUpdate is Get: a unit of work holds the whole store for its duration.
+// GetForUpdate is Get: a unit of work holds the whole store for its duration. The lock is noted for LockOrders.
 func (r units) GetForUpdate(ctx context.Context, id shared.UnitID) (*equipment.Unit, error) {
+	r.s.locked(ctx, func() { r.s.noteLock(ctx, Lock{Rank: RankUnit, Key: id.String(), Kind: "update"}) })
 	return r.Get(ctx, id)
 }
 
@@ -69,7 +70,11 @@ func (r units) GetByKey(ctx context.Context, site shared.SiteCode, code shared.U
 
 // GetByKeyForUpdate is GetByKey, for the same reason.
 func (r units) GetByKeyForUpdate(ctx context.Context, site shared.SiteCode, code shared.UnitCode) (*equipment.Unit, error) {
-	return r.GetByKey(ctx, site, code)
+	u, err := r.GetByKey(ctx, site, code)
+	if err == nil {
+		r.s.locked(ctx, func() { r.s.noteLock(ctx, Lock{Rank: RankUnit, Key: u.ID().String(), Kind: "update"}) })
+	}
+	return u, err
 }
 
 func (r units) List(ctx context.Context, f repository.UnitFilter) ([]*equipment.Unit, error) {

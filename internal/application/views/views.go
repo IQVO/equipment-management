@@ -100,3 +100,53 @@ type RecordedView struct {
 	UnitVersion int64
 	ValidUntil  *time.Time
 }
+
+// SessionView is a session. EndedAt and EndedReason are empty while it is ACTIVE; StationID is empty when the
+// sign-on named none; Limits holds a zero field for each limit the type did not set.
+type SessionView struct {
+	ID           string
+	UnitID       string
+	Site         string
+	UnitCode     string
+	TypeCode     string
+	AssociateID  string
+	StationID    string
+	Capabilities []string
+	Limits       LimitsView
+	Status       string
+	StartedAt    time.Time
+	EndedAt      *time.Time
+	EndedReason  string
+	Version      int64
+}
+
+// SignedOnView is the outcome of a sign-on: Created is true for a new session and false when the associate was
+// signed on to the unit already, which is the same answer under any key.
+type SignedOnView struct {
+	Session SessionView
+	Created bool
+}
+
+// PolicyView is the policy of a site. Version 0 is the default of a site that never stored one.
+type PolicyView struct {
+	Site                    string
+	LicenceCheck            bool
+	PreUseGate              bool
+	InspectionValidityHours int
+	SessionMaxHours         int
+	Version                 int64
+}
+
+// LicenceAppliedView is the outcome of applying a grant or a revoke: what it did to the copy (APPLIED,
+// STALE_IGNORED or TOMBSTONED) and the id of the session it ended, empty when it ended none.
+type LicenceAppliedView struct {
+	Outcome        string
+	EndedSessionID string
+}
+
+// SweepView is what one pass of the session sweep did: how many sessions it ended and how many candidates it could
+// not end because of an error.
+type SweepView struct {
+	Ended  int
+	Failed int
+}

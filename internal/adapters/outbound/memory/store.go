@@ -8,11 +8,14 @@ package memory
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/claudioed/equipment-management/internal/application/ports"
 	"github.com/claudioed/equipment-management/internal/domain/equipment"
 	"github.com/claudioed/equipment-management/internal/domain/inspection"
+	"github.com/claudioed/equipment-management/internal/domain/licence"
 	"github.com/claudioed/equipment-management/internal/domain/policy"
+	"github.com/claudioed/equipment-management/internal/domain/session"
 )
 
 type unitKey struct{ site, code string }
@@ -29,14 +32,21 @@ type state struct {
 	templates   map[templateKey]inspection.TemplateSnapshot
 	inspections map[string]inspection.InspectionSnapshot
 	policies    map[string]policy.Snapshot
+	sessions    map[string]session.Snapshot
+	licences    map[licenceKey]licence.StandingSnapshot
+	feedAt      time.Time // zero: the feed never delivered
+	processed   map[string]time.Time
 	events      []ports.Event
 }
+
+type licenceKey struct{ associate, qualification string }
 
 func newState() state {
 	return state{
 		types: map[string]equipment.TypeSnapshot{}, units: map[string]equipment.UnitSnapshot{}, unitsByKey: map[unitKey]string{},
 		templates: map[templateKey]inspection.TemplateSnapshot{}, inspections: map[string]inspection.InspectionSnapshot{},
-		policies: map[string]policy.Snapshot{},
+		policies: map[string]policy.Snapshot{}, sessions: map[string]session.Snapshot{},
+		licences: map[licenceKey]licence.StandingSnapshot{}, processed: map[string]time.Time{},
 	}
 }
 
@@ -61,15 +71,27 @@ func (s state) clone() state {
 	for k, v := range s.policies {
 		c.policies[k] = v
 	}
+	for k, v := range s.sessions {
+		c.sessions[k] = v
+	}
+	for k, v := range s.licences {
+		c.licences[k] = v
+	}
+	for k, v := range s.processed {
+		c.processed[k] = v
+	}
+	c.feedAt = s.feedAt
 	c.events = append([]ports.Event(nil), s.events...)
 	return c
 }
 
 // Store implements every outbound port in memory: the repositories (Types, Units, Templates, Inspections,
-// Policies), the unit of work (Do) and the event sink (Append).
+// Policies, Sessions, Licences), the licence feed record, the processed events, the unit of work (Do) and the event
+// sink (Append). It also records the order in which locking reads were made (LockOrders).
 type Store struct {
 	mu sync.Mutex
 	st state
+	lockLog
 }
 
 // NewStore returns an empty store.
@@ -91,6 +113,7 @@ func (s *Store) Do(ctx context.Context, fn func(ctx context.Context) error) erro
 		if !committed {
 			s.st = before
 		}
+		s.closeGroup()
 	}()
 	if err := fn(context.WithValue(ctx, txKey{}, true)); err != nil {
 		return err

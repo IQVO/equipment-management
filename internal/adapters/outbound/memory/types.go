@@ -44,13 +44,15 @@ func (r types) Get(ctx context.Context, code shared.TypeCode) (t *equipment.Type
 	return t, err
 }
 
-// GetForUpdate is Get: a unit of work holds the whole store for its duration.
+// GetForUpdate is Get: a unit of work holds the whole store for its duration. The lock is noted for LockOrders.
 func (r types) GetForUpdate(ctx context.Context, code shared.TypeCode) (*equipment.Type, error) {
+	r.s.locked(ctx, func() { r.s.noteLock(ctx, Lock{Rank: RankType, Key: code.String(), Kind: "update"}) })
 	return r.Get(ctx, code)
 }
 
 // GetForShare is Get, for the same reason.
 func (r types) GetForShare(ctx context.Context, code shared.TypeCode) (*equipment.Type, error) {
+	r.s.locked(ctx, func() { r.s.noteLock(ctx, Lock{Rank: RankType, Key: code.String(), Kind: "share"}) })
 	return r.Get(ctx, code)
 }
 
