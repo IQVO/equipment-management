@@ -55,6 +55,11 @@ func startPurger(ctx context.Context, p *housekeeping.IdempotencyPurger, interva
 	return startLoop(ctx, func(ctx context.Context) { p.Run(ctx, interval) })
 }
 
+// startSweeper runs the session sweep in the background; stop ends it after the pass in flight.
+func startSweeper(ctx context.Context, s *housekeeping.SessionSweeper, interval time.Duration) (stop func()) {
+	return startLoop(ctx, func(ctx context.Context) { s.Run(ctx, interval) })
+}
+
 // stopBackgroundThenClosePool is the tail of the exit order: the loops that use the pool stop (and finish what they
 // were doing), in the order given, before the pool closes.
 func stopBackgroundThenClosePool(stops []func(), closePool func()) {
@@ -78,11 +83,13 @@ type app struct {
 	server    *http.Server
 	readiness *inboundhttp.Readiness
 	purger    *housekeeping.IdempotencyPurger
+	sweeper   *housekeeping.SessionSweeper
 }
 
-// backgroundStops starts the purge and returns the stops in the order they run.
+// backgroundStops starts the purge and the session sweep and returns the stops in the order they run: every loop stops
+// after its pass in flight, and only then does the pool close.
 func (a *app) backgroundStops(ctx context.Context, cfg config) []func() {
-	return []func(){startPurger(ctx, a.purger, cfg.purgeInterval)}
+	return []func(){startPurger(ctx, a.purger, cfg.purgeInterval), startSweeper(ctx, a.sweeper, cfg.sweepInterval)}
 }
 
 // wire runs the migrations, opens the pool and builds the router and the purge over the real adapters.
@@ -114,6 +121,7 @@ func wire(ctx context.Context, cfg config, logger *slog.Logger) (*app, error) {
 	})
 	return &app{
 		pool: pool, readiness: readiness, server: newHTTPServer(handler),
-		purger: housekeeping.NewIdempotencyPurger(idempotency, system.Clock{}, metrics),
+		purger:  housekeeping.NewIdempotencyPurger(idempotency, system.Clock{}, metrics),
+		sweeper: housekeeping.NewSessionSweeper(svc, metrics),
 	}, nil
 }

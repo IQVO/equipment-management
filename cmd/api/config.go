@@ -13,6 +13,7 @@ const (
 	envHTTPAddr      = "HTTP_ADDR"
 	envDrainDelay    = "SHUTDOWN_DRAIN_DELAY"
 	envPurgeInterval = "IDEMPOTENCY_PURGE_INTERVAL"
+	envSweepInterval = "SESSION_SWEEP_INTERVAL"
 	envLogLevel      = "LOG_LEVEL"
 	envServiceName   = "OTEL_SERVICE_NAME"
 	envOTLPEndpoint  = "OTEL_EXPORTER_OTLP_ENDPOINT"
@@ -25,6 +26,10 @@ const (
 
 	defaultPurgeInterval = time.Hour
 	maxPurgeInterval     = 24 * time.Hour
+
+	defaultSweepInterval = time.Minute
+	minSweepInterval     = 10 * time.Second
+	maxSweepInterval     = time.Hour
 )
 
 // config is the API's boot configuration.
@@ -35,14 +40,15 @@ type config struct {
 	logLevel       string
 	drainDelay     time.Duration
 	purgeInterval  time.Duration
+	sweepInterval  time.Duration
 	serviceName    string
 	otlpEndpoint   string
 	serviceVersion string
 }
 
 // loadConfig reads the environment. There is no in-memory mode: a missing DATABASE_URL, a SHUTDOWN_DRAIN_DELAY that is
-// not a duration between 0 and five minutes, or an IDEMPOTENCY_PURGE_INTERVAL that is not one above 0 and up to 24 hours
-// is a boot error naming the variable, raised before the listener binds and listing every problem at once.
+// not a duration between 0 and five minutes, an IDEMPOTENCY_PURGE_INTERVAL that is not one above 0 and up to 24 hours, or
+// a SESSION_SWEEP_INTERVAL that is not one from 10 seconds to an hour is a boot error naming the variable, raised before the listener binds and listing every problem at once.
 func loadConfig(getenv func(string) string) (config, error) {
 	cfg := config{
 		httpAddr:       orDefault(getenv(envHTTPAddr), defaultHTTPAddr),
@@ -62,6 +68,9 @@ func loadConfig(getenv func(string) string) (config, error) {
 		errs = append(errs, err)
 	}
 	if cfg.purgeInterval, err = parsePurgeInterval(getenv(envPurgeInterval)); err != nil {
+		errs = append(errs, err)
+	}
+	if cfg.sweepInterval, err = parseSweepInterval(getenv(envSweepInterval)); err != nil {
 		errs = append(errs, err)
 	}
 	if err := errors.Join(errs...); err != nil {
@@ -91,6 +100,17 @@ func parsePurgeInterval(raw string) (time.Duration, error) {
 	d, err := time.ParseDuration(raw)
 	if err != nil || d <= 0 || d > maxPurgeInterval {
 		return 0, fmt.Errorf("%s must be a Go duration above 0s and at most %s, got %q", envPurgeInterval, maxPurgeInterval, raw)
+	}
+	return d, nil
+}
+
+func parseSweepInterval(raw string) (time.Duration, error) {
+	if raw == "" {
+		return defaultSweepInterval, nil
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d < minSweepInterval || d > maxSweepInterval {
+		return 0, fmt.Errorf("%s must be a Go duration from %s to %s, got %q", envSweepInterval, minSweepInterval, maxSweepInterval, raw)
 	}
 	return d, nil
 }

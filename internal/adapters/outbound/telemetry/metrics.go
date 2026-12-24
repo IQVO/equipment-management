@@ -11,13 +11,16 @@ import (
 )
 
 // Metrics owns a private Prometheus registry (the Go runtime and process collectors plus the HTTP request counters
-// the REST adapter reports into and the purge counter) and serves it on GET /metrics. The outbox and relay gauges join
-// it with the events change.
+// the REST adapter reports into, the purge counter and the session sweep's counters and gauge) and serves it on GET
+// /metrics. The outbox and relay gauges join it with the events change.
 type Metrics struct {
-	registry  *prometheus.Registry
-	requests  *prometheus.CounterVec
-	durations *prometheus.HistogramVec
-	purged    prometheus.Counter
+	registry      *prometheus.Registry
+	requests      *prometheus.CounterVec
+	durations     *prometheus.HistogramVec
+	purged        prometheus.Counter
+	sweepEnded    prometheus.Counter
+	sweepFailed   prometheus.Counter
+	activeSession prometheus.Gauge
 }
 
 // NewMetrics builds the registry and registers every collector.
@@ -34,9 +37,19 @@ func NewMetrics() (*Metrics, error) {
 		purged: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "equipment_management_idempotency_purged_rows_total", Help: "Expired Idempotency-Key answers deleted by the purge.",
 		}),
+		sweepEnded: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "equipment_management_session_sweep_ended_total", Help: "Sessions the sweep ended because they reached the cap of their site.",
+		}),
+		sweepFailed: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "equipment_management_session_sweep_failed_total", Help: "Sessions the sweep could not end (an error in their unit of work).",
+		}),
+		activeSession: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "equipment_management_sessions_active", Help: "Sessions that are active after the last pass of the sweep, at every site.",
+		}),
 	}
 	for _, c := range []prometheus.Collector{
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}), m.requests, m.durations, m.purged,
+		m.sweepEnded, m.sweepFailed, m.activeSession,
 	} {
 		if err := m.registry.Register(c); err != nil {
 			return nil, err
@@ -58,3 +71,12 @@ func (m *Metrics) ObserveHTTP(method, route string, status int, took time.Durati
 
 // IdempotencyPurged adds the rows one purge batch deleted to the purged-rows counter.
 func (m *Metrics) IdempotencyPurged(n int) { m.purged.Add(float64(n)) }
+
+// SessionsSwept adds what one pass of the session sweep did to the ended and failed counters.
+func (m *Metrics) SessionsSwept(ended, failed int) {
+	m.sweepEnded.Add(float64(ended))
+	m.sweepFailed.Add(float64(failed))
+}
+
+// ActiveSessions sets the gauge of the sessions that are active after a pass of the sweep.
+func (m *Metrics) ActiveSessions(n int) { m.activeSession.Set(float64(n)) }
