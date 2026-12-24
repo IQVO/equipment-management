@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	inboundhttp "github.com/claudioed/equipment-management/internal/adapters/inbound/http"
+	"github.com/claudioed/equipment-management/internal/adapters/outbound/memory"
 	"github.com/claudioed/equipment-management/internal/application/usecases"
 )
 
@@ -384,6 +385,11 @@ func TestEveryBodyRouteRefusesAValidBodyWithOneExtraProperty(t *testing.T) {
 		"redefineType":         {"PUT", "/equipment-types/pallet-jack", `{"name":"Jack","class":"MOBILE_AID","version":1,"extra":1}`},
 		"registerUnit":         {"POST", "/sites/WH1/equipment-units", `{"unit_code":"PJ-09","type_code":"pallet-jack","extra":1}`},
 		"takeUnitOutOfService": {"POST", "/sites/WH1/equipment-units/PJ-01/out-of-service-periods", `{"reason":"REPAIR","extra":1}`},
+		"publishTemplate":      {"PUT", templatePath("pre-use", 1), `{"title":"T","items":[{"item_code":"horn","text":"Horn","required":true}],"extra":1}`},
+		"submitInspection":     {"POST", "/sites/WH1/equipment-units/PJ-01/inspections", `{"associate_id":"A-1","template_version":1,"answers":{},"extra":1}`},
+		"signOn":               {"POST", "/sites/WH1/equipment-units/PJ-01/sessions", `{"associate_id":"A-1","extra":1}`},
+		"signOff":              {"POST", "/equipment-sessions/" + memory.SeqSessionID(1).String() + "/sign-offs", `{"reason_code":"OPERATOR","extra":1}`},
+		"changePolicy":         {"PUT", "/sites/WH1/equipment-policy", `{"licence_check":false,"pre_use_gate":false,"inspection_validity_hours":8,"session_max_hours":12,"version":0,"extra":1}`},
 	} {
 		a := f.withKey(c.method, c.target, c.body, "extra-"+name)
 		if a.status != 400 || a.slug(t) != "malformed-request-body" {
@@ -395,5 +401,11 @@ func TestEveryBodyRouteRefusesAValidBodyWithOneExtraProperty(t *testing.T) {
 	}
 	if a := f.get("/equipment-types/cart"); a.status != 404 {
 		t.Fatalf("a refused definition created a type: %d", a.status)
+	}
+	if a := f.get(templatePath("pre-use", 1)); a.status != 404 {
+		t.Fatalf("a refused publication stored a version: %d", a.status)
+	}
+	if a := f.get("/sites/WH1/equipment-policy"); a.json(t)["version"] != float64(0) {
+		t.Fatalf("a refused replacement stored a policy: %s", a.body)
 	}
 }

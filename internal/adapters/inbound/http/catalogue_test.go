@@ -10,17 +10,12 @@ import (
 	"github.com/claudioed/equipment-management/internal/application/usecases"
 )
 
-// laterSlugs are the problem types of the use cases that no route of this change can answer: the checklist templates,
-// the inspections, the sessions, the site policy and the licence copy are exposed by the next REST change, which
-// removes each slug from this list when it maps it. The list can only shrink: a slug the catalogue answers must not be
-// in it (TestNothingIsDeferredThatTheCatalogueAnswers).
-var laterSlugs = []string{
-	"no-active-session", "invalid-licence-event", "unit-in-use", "unit-out-of-service", "unit-not-available", "inspection-not-required",
-	"template-version-stale", "template-version-immutable", "template-version-gap", "invalid-template", "required-item-unanswered",
-	"unknown-item", "not-applicable-not-allowed", "invalid-answer", "invalid-associate-id", "invalid-inspection", "inspection-required",
-	"associate-already-signed-on", "licence-missing", "licence-expired", "licence-not-yet-valid", "invalid-station-id",
-	"invalid-reason-code", "invalid-policy", "licence-feed-not-live",
-}
+// laterSlugs are the problem types of the use cases that no route can answer yet: the licence feed's refusal of an
+// event nobody sends over HTTP (the licence copy is event-fed and there is no route that writes it) and the lookup of the
+// active session of a unit (a use case no route exposes). A later change that adds such a route removes the slug from
+// this list when it maps it. The list can only shrink: a slug the catalogue answers must not be in it
+// (TestNothingIsDeferredThatTheCatalogueAnswers).
+var laterSlugs = []string{"no-active-session", "invalid-licence-event"}
 
 func catalogueSlugs() map[string]inboundhttp.CatalogueEntry {
 	out := map[string]inboundhttp.CatalogueEntry{}
@@ -77,8 +72,8 @@ func TestTheDeclaredClassAgreesWithTheUseCases(t *testing.T) {
 			t.Errorf("%s is %s here and %s for the use cases", e.Slug, e.Class, want)
 		}
 	}
-	if checked < 17 {
-		t.Errorf("only %d application entries were compared, want 17", checked)
+	if checked < 40 {
+		t.Errorf("only %d application entries were compared, want 40", checked)
 	}
 }
 

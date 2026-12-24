@@ -145,8 +145,9 @@ func TestOperationsWithABodyDeclare413And415(t *testing.T) {
 			withBody++
 		}
 	}
-	// define a type, redefine a type, register a unit and take a unit out of service
-	if withBody != 4 {
-		t.Errorf("%d operations take a body, want 4", withBody)
+	// define a type, redefine a type, register a unit, take a unit out of service, publish a checklist version, submit an
+	// inspection, sign on, sign off (its body is optional) and replace a site's policy
+	if withBody != 9 {
+		t.Errorf("%d operations take a body, want 9", withBody)
 	}
 }
