@@ -718,7 +718,7 @@ components:
       in: query
       required: false
       description: The `nextCursor` of the previous page. An opaque token this service made; any other value is `400 invalid-query`.
-      schema: { type: string, minLength: 1 }
+      schema: { type: string }
   headers:
     IdempotencyReplayed:
       description: "`true` on a response replayed from the stored answer of an earlier request with the same `Idempotency-Key`."
@@ -968,7 +968,7 @@ components:
         licence_qualification: { type: string, minLength: 1, maxLength: 80, description: The qualification a driver holds, as workforce-scheduling names it. Opaque here. }
         requires_pre_use_check: { type: boolean, default: false }
         checklist_template_id: { type: string, minLength: 1, maxLength: 40, pattern: "^[a-z0-9][a-z0-9-]*$" }
-        checklist_template_version: { type: integer, minimum: 1 }
+        checklist_template_version: { type: integer, minimum: 1, maximum: 2147483647 }
     RedefineTypeRequest:
       type: object
       description: The whole definition again, and the version of the type the caller read. The code is the path's. A member the schema does not name is `400 malformed-request-body`.
@@ -986,7 +986,7 @@ components:
         licence_qualification: { type: string, minLength: 1, maxLength: 80, description: The qualification a driver holds, as workforce-scheduling names it. Opaque here. }
         requires_pre_use_check: { type: boolean, default: false }
         checklist_template_id: { type: string, minLength: 1, maxLength: 40, pattern: "^[a-z0-9][a-z0-9-]*$" }
-        checklist_template_version: { type: integer, minimum: 1 }
+        checklist_template_version: { type: integer, minimum: 1, maximum: 2147483647 }
         version: { type: integer, format: int64, minimum: 0 }
     EquipmentType:
       type: object

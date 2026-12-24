@@ -212,3 +212,21 @@ func TestTakingAUnitInUseOutOfServiceEndsTheSession(t *testing.T) {
 		t.Fatalf("out of service = %d %s", a.status, a.body)
 	}
 }
+
+// A filter that is named has a value: `?type=` is not "no filter" (the schema says a type code has at least one
+// character), it is a refusal, the same for every filter of every list. A cursor, which is only a position, may be empty.
+func TestAFilterWithoutAValueIsRefusedNotIgnored(t *testing.T) {
+	f := newFixture(t)
+	for _, target := range []string{
+		"/equipment-types?class=", "/sites/WH1/equipment-units?type=", "/sites/WH1/equipment-units?status=",
+	} {
+		if a := f.get(target); a.status != 400 || a.slug(t) != "invalid-query-parameter" {
+			t.Errorf("GET %s = %d %.100s, want 400 invalid-query-parameter", target, a.status, a.body)
+		}
+	}
+	for _, target := range []string{"/equipment-types?cursor=", "/sites/WH1/equipment-units?cursor="} {
+		if a := f.get(target); a.status != 200 {
+			t.Errorf("GET %s = %d %.100s, want 200 (an empty cursor is the first page)", target, a.status, a.body)
+		}
+	}
+}

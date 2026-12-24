@@ -77,7 +77,7 @@ func (s *Server) handleListUnits(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	status, err := singleQuery(r, "status")
+	status, err := filterQuery(r, "status")
 	if err != nil {
 		writeError(w, r, err)
 		return

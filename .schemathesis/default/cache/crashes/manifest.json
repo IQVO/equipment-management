@@ -1,0 +1,7 @@
+{
+  "format_version": 1,
+  "schemathesis_version": "4.28.0",
+  "schema_location": "apis/openapi.yaml",
+  "base_url": "http://127.0.0.1:28081",
+  "created_at": "2026-12-24T16:38:21.609927+00:00"
+}

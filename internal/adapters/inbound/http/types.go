@@ -51,7 +51,7 @@ func (s *Server) handleRedefineType(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	v, err := s.Service.RedefineType(r.Context(), in, *req.Version)
+	v, err := s.Service.RedefineType(r.Context(), in, int64(*req.Version))
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -80,7 +80,7 @@ func (s *Server) handleListTypes(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, errUnknownQuery(name))
 		return
 	}
-	class, err := singleQuery(r, "class")
+	class, err := filterQuery(r, "class")
 	if err != nil {
 		writeError(w, r, err)
 		return

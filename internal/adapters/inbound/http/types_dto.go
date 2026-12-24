@@ -19,9 +19,9 @@ func created(w http.ResponseWriter, location string, body any) {
 // limitsRequest are the optional limits of a type. A member that is present is a limit: 0 is no way to say "none" (leave
 // the member out), so a zero or a negative one is refused, not read as absent.
 type limitsRequest struct {
-	MaxLoadKg      *int     `json:"max_load_kg"`
+	MaxLoadKg      *whole   `json:"max_load_kg"`
 	MaxLiftHeightM *float64 `json:"max_lift_height_m"`
-	Positions      *int     `json:"positions"`
+	Positions      *whole   `json:"positions"`
 }
 
 // typeSpecRequest is what a person defines about a type, without its code.
@@ -33,7 +33,7 @@ type typeSpecRequest struct {
 	LicenceQualification     string         `json:"licence_qualification"`
 	RequiresPreUseCheck      bool           `json:"requires_pre_use_check"`
 	ChecklistTemplateID      string         `json:"checklist_template_id"`
-	ChecklistTemplateVersion int            `json:"checklist_template_version"`
+	ChecklistTemplateVersion whole          `json:"checklist_template_version"`
 }
 
 // defineTypeRequest is the body of POST /equipment-types: the definition and the code that names it.
@@ -46,7 +46,7 @@ type defineTypeRequest struct {
 // type the caller read. The code is the path's.
 type redefineTypeRequest struct {
 	typeSpecRequest
-	Version *int64 `json:"version"`
+	Version *whole `json:"version"`
 }
 
 // maxLiftHeightDecimetres mirrors the domain's ceiling so a huge number is refused before it is converted.
@@ -62,21 +62,21 @@ func liftHeightDecimetres(m float64) (int, error) {
 	return int(dm), nil
 }
 
-func positive(name string, v *int) (int, error) {
+func positive(name string, v *whole) (int, error) {
 	if v == nil {
 		return 0, nil
 	}
 	if *v < 1 {
 		return 0, fmt.Errorf("%w: %s must be 1 or more when it is given", equipment.ErrInvalidLimits, name)
 	}
-	return *v, nil
+	return int(*v), nil
 }
 
 // input converts the request to the use cases' input under code.
 func (r typeSpecRequest) input(code string) (usecases.TypeInput, error) {
 	in := usecases.TypeInput{
 		Code: code, Name: r.Name, Class: r.Class, Capabilities: r.Capabilities, LicenceQualification: r.LicenceQualification,
-		RequiresPreUseCheck: r.RequiresPreUseCheck, ChecklistTemplateID: r.ChecklistTemplateID, ChecklistTemplateVersion: r.ChecklistTemplateVersion,
+		RequiresPreUseCheck: r.RequiresPreUseCheck, ChecklistTemplateID: r.ChecklistTemplateID, ChecklistTemplateVersion: int(r.ChecklistTemplateVersion),
 	}
 	if r.Limits == nil {
 		return in, nil

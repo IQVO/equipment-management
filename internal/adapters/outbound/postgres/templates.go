@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -95,6 +96,11 @@ func (r *TemplateRepo) one(ctx context.Context, what, sql string, args ...any) (
 
 // Get implements ports.TemplateRepo.
 func (r *TemplateRepo) Get(ctx context.Context, id shared.TemplateID, version int) (*inspection.Template, error) {
+	// The version column is an int4 and a version starts at 1: a number outside that range names nothing published, and
+	// the driver would refuse to encode it.
+	if version < 1 || version > math.MaxInt32 {
+		return nil, notFound(fmt.Sprintf("template %s version %d", id, version))
+	}
 	return r.one(ctx, fmt.Sprintf("template %s version %d", id, version), templateByKey, id.String(), version)
 }
 

@@ -125,10 +125,23 @@ func singleQuery(r *http.Request, name string) (string, error) {
 	return vals[0], nil
 }
 
+// filterQuery reads an optional filter: absent is "", but a filter that is named has a value, so `?class=` is a refusal
+// and not "no filter".
+func filterQuery(r *http.Request, name string) (string, error) {
+	v, err := singleQuery(r, name)
+	if err != nil {
+		return "", err
+	}
+	if _, named := r.URL.Query()[name]; named && v == "" {
+		return "", invalidQuery(name, "must not be empty")
+	}
+	return v, nil
+}
+
 // queryTypeCode reads an optional type code filter. A value that is no type code is refused here: the use case would
 // answer it as a type that is invalid, which is the wrong word for a filter.
 func queryTypeCode(r *http.Request, name string) (string, error) {
-	raw, err := singleQuery(r, name)
+	raw, err := filterQuery(r, name)
 	if err != nil || raw == "" {
 		return "", err
 	}

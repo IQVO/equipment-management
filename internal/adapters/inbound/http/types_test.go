@@ -227,3 +227,51 @@ func assertCapabilities(t *testing.T, m map[string]any, want ...string) {
 		}
 	}
 }
+
+// A JSON number that holds a whole value is one number however it is written: the schema type integer allows 2000,
+// 2000.0 and 2e3, and every client library does not print the same one. A fraction is still refused.
+func TestWholeNumbersAreAcceptedInEveryJSONSpelling(t *testing.T) {
+	f := newFixture(t)
+	for i, limits := range []string{`{"max_load_kg":2000.0,"positions":2.0}`, `{"max_load_kg":2e3,"positions":2E0}`} {
+		code := "jack-" + itoa(i)
+		a := f.post("/equipment-types", `{"code":"`+code+`","name":"Jack","class":"MOBILE_AID","limits":`+limits+`}`)
+		if a.status != 201 || member(a.json(t), "limits", "max_load_kg") != float64(2000) {
+			t.Errorf("limits %s = %d %s, want 201 with a load of 2000", limits, a.status, a.body)
+		}
+	}
+	a := f.put("/equipment-types/jack-0", `{"name":"Jack","class":"MOBILE_AID","limits":{"max_load_kg":2100.0},"version":1.0}`)
+	if a.status != 200 || a.json(t)["version"] != float64(2) {
+		t.Errorf("a version written 1.0 = %d %s, want 200 at version 2", a.status, a.body)
+	}
+	for _, body := range []string{
+		`{"code":"cart","name":"Cart","class":"MOBILE_AID","limits":{"max_load_kg":2000.5}}`,
+		`{"code":"cart","name":"Cart","class":"MOBILE_AID","limits":{"positions":"2"}}`,
+		`{"code":"cart","name":"Cart","class":"MOBILE_AID","limits":{"positions":1e400}}`,
+	} {
+		if a := f.post("/equipment-types", body); a.status != 400 || a.slug(t) != "malformed-request-body" {
+			t.Errorf("%s = %d %.100s, want 400 malformed-request-body", body, a.status, a.body)
+		}
+	}
+}
+
+// member reads a nested member of a decoded object.
+func member(m map[string]any, path ...string) any {
+	var cur any = m
+	for _, p := range path {
+		obj, ok := cur.(map[string]any)
+		if !ok {
+			return nil
+		}
+		cur = obj[p]
+	}
+	return cur
+}
+
+// A checklist version no table could hold is a version nobody published: unknown-template, not a server error.
+func TestAChecklistVersionBeyondAnyPublishedOneIsUnknownNotAServerError(t *testing.T) {
+	f := newFixture(t)
+	a := f.post("/equipment-types", `{"code":"cart","name":"Cart","class":"MOBILE_AID","requires_pre_use_check":true,"checklist_template_id":"pre-use","checklist_template_version":13126024333}`)
+	if a.status != 422 || a.slug(t) != "unknown-template" {
+		t.Fatalf("define = %d %.120s, want 422 unknown-template", a.status, a.body)
+	}
+}
