@@ -49,15 +49,61 @@ include-operation-id = "endCharging"
 checks.positive_data_acceptance.expected-statuses = ["2xx", "400", "401", "403", "404", "409", "429", "5xx"]
 
 # A type definition has rules a schema cannot express: a powered truck requires a pre-use check and a licence, a check
-# pins a checklist version that must be PUBLISHED (the template routes come with a later change; until then every pin
-# is `422 unknown-template`), and a limit of a class has its own range. A schema-valid body can therefore be correctly
-# refused as 422 (`invalid-type`, `invalid-capability`, `invalid-limits`, `unknown-template`). Documented on both
-# operations; pinned by the domain tests of internal/domain/equipment and TestDefineAndReadATypeAnswersTheFullDefinition
-# and its siblings (internal/adapters/inbound/http/types_test.go). Default statuses plus 422.
+# pins a checklist version that must be PUBLISHED, and a limit of a class has its own range. A schema-valid body can
+# therefore be correctly refused as 422 (`invalid-type`, `invalid-capability`, `invalid-limits`, `unknown-template`).
+# The checklist routes exist now, so a pin CAN be satisfied by a client that publishes first (the BDD scenarios and
+# TestDefineAndReadATypeAnswersTheFullDefinition do), but a generated pin names a checklist nobody published, and the
+# class rules need no checklist at all, so the 422 stays: it is the one status widened, for the reasons above. Pinned by
+# the domain tests of internal/domain/equipment and the type tests of internal/adapters/inbound/http/types_test.go.
 [[operations]]
 include-operation-id = "defineType"
 checks.positive_data_acceptance.expected-statuses = ["2xx", "401", "403", "404", "409", "422", "429", "5xx"]
 
 [[operations]]
 include-operation-id = "redefineType"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "401", "403", "404", "409", "422", "429", "5xx"]
+
+# Checklists, inspections, sessions and the site policy (ADR 0010). The same two widenings as above, per operation:
+#
+# 400, `site` and `cursor`: a site is 1 to 64 BYTES of valid UTF-8 with no control character and no surrounding whitespace,
+# which OpenAPI (characters, not bytes; no portable way to say "no control character") cannot express, and a cursor is an
+# opaque token only this API can mint. Both are `400` (`invalid-path-parameter`, `invalid-query`), pinned by the path-escape
+# and paging tests of internal/adapters/inbound/http.
+[[operations]]
+include-operation-id = "listTemplates"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "400", "401", "403", "404", "409", "429", "5xx"]
+
+[[operations]]
+include-operation-id = "listInspections"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "400", "401", "403", "404", "409", "429", "5xx"]
+
+[[operations]]
+include-operation-id = "listSessions"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "400", "401", "403", "404", "409", "429", "5xx"]
+
+[[operations]]
+include-operation-id = "getSitePolicy"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "400", "401", "403", "404", "409", "429", "5xx"]
+
+[[operations]]
+include-operation-id = "changeSitePolicy"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "400", "401", "403", "404", "409", "429", "5xx"]
+
+# 400 for the site as above and 422 for the ids a body carries: an associate or a station is 1 to 64 BYTES of valid UTF-8
+# without a control character (`invalid-associate-id`, `invalid-station-id`), and the answers of an inspection are judged
+# against the checklist version the unit's type pins (`required-item-unanswered`, `unknown-item`,
+# `not-applicable-not-allowed`), none of which a schema can say. Pinned by TestEveryRefusalOfSigningOn and
+# TestEveryRefusalOfTheInspectionRoutes.
+[[operations]]
+include-operation-id = "signOn"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "400", "401", "403", "404", "409", "422", "429", "5xx"]
+
+[[operations]]
+include-operation-id = "submitInspection"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "400", "401", "403", "404", "409", "422", "429", "5xx"]
+
+# 422: a checklist has rules across its items (a code is unique within it) that a schema cannot express, so a schema-valid
+# body can be correctly refused as `invalid-template`. Pinned by TestEveryRefusalOfTheTemplateRoutes.
+[[operations]]
+include-operation-id = "publishTemplate"
 checks.positive_data_acceptance.expected-statuses = ["2xx", "401", "403", "404", "409", "422", "429", "5xx"]
