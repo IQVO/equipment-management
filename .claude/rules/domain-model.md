@@ -153,3 +153,29 @@ to the outbox port (`ports.EventSink`) after the save:
 - **Refusals** are typed errors with a stable slug and a replay class: `usecases.Describe`, `usecases.Problems`.
 - **Not here yet:** the timer for a licence that runs out mid-session, the sweep loop and its endpoint, the licence feed
   consumer.
+
+## Persistence (internal/adapters/outbound/postgres)
+
+The Postgres adapter (ADR 0008) implements every port over pgx and `migrations/` (embedded, golang-migrate, three
+numbered pairs). It passes the same repository contract as the twin on a real database
+(`internal/testing/repocontract`, run by `make integration` through `internal/testing/pgtest`, testcontainers only):
+
+- **Tables:** `equipment_types`, `equipment_units`, `checklist_templates`, `inspections`, `site_policies`,
+  `equipment_sessions`, `licence_standings`, `licence_feed_state` (one row), `processed_events`. No foreign keys, no
+  column for a person's name or a note, keys with the `C` collation, instants as `timestamptz` read back in UTC (the
+  column keeps microseconds: the clock a binary wires hands out whole microseconds).
+- **Version guard:** a save at version 0 inserts (`ON CONFLICT DO NOTHING`), any other updates `WHERE version = expected`;
+  zero rows is `repository.ErrConcurrentUpdate`. A unit's natural key `(site, code)` and the two partial unique indexes
+  on ACTIVE sessions (one per unit, one per associate) are the backstops; a refused insert is read back in a fixed order
+  so the unit's rule is reported before the associate's.
+- **Lock order:** licence copy row, then unit, then session, rows of a kind in ascending key; a type is rank 0 and never
+  held with a later rank. The adapter keeps a record per unit of work and refuses a locking read out of order with
+  `postgres.ErrLockOrder` before it waits. A sign-on takes the licence row for share (a revoke cannot commit between its
+  read and its commit); every command that ends or changes a session takes the unit for update first.
+- **Append-only:** checklist versions and inspections have no update statement and a trigger refuses one.
+- **Not here:** the outbox table and encoder, idempotency, the REST surface, `cmd/api` wiring and readiness (the binary
+  reads no database URL yet), roles and grants, the processed-event purge.
+- **Tests:** the contract (twice, with other session settings), every pair of commands run concurrently against a seeded
+  world (answers and state equal to one serial order, invariants hold, no deadlock), the named races, deterministic
+  interleavings of a revoke with a sign-on and of a defect with a sign-off, the lock-order refusals and what each lock
+  admits, every constraint of the schema, corrupt rows on every read path, instants, the plan of each listing, the pool.
