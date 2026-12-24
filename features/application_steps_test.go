@@ -11,27 +11,30 @@ import (
 	"github.com/claudioed/equipment-management/internal/adapters/outbound/memory"
 	"github.com/claudioed/equipment-management/internal/application/usecases"
 	"github.com/claudioed/equipment-management/internal/application/views"
-	"github.com/claudioed/equipment-management/internal/domain/policy"
-	"github.com/claudioed/equipment-management/internal/domain/shared"
 )
 
 // appWorld drives the real use cases over the in-memory twin.
 type appWorld struct {
-	svc    *usecases.Service
-	store  *memory.Store
-	seen   int
-	err    error
-	result string
-	repeat bool
+	svc      *usecases.Service
+	store    *memory.Store
+	clock    *memory.FixedClock
+	seen     int
+	err      error
+	result   string
+	repeat   bool
+	signed   views.SignedOnView
+	sweep    views.SweepView
+	outcomes []string
+	versions map[string]int64 // the licence feed's version per associate and qualification
 }
 
 func newAppWorld() *appWorld {
-	s := memory.NewStore()
+	s, clock := memory.NewStore(), memory.NewFixedClock(clockStart)
 	svc := usecases.NewService(usecases.Deps{
 		Types: s.Types(), Units: s.Units(), Templates: s.Templates(), Inspections: s.Inspections(), Policies: s.Policies(),
-		UoW: s, Clock: memory.NewFixedClock(clockStart), Ids: memory.NewSeqIds(), Events: s,
+		Sessions: s.Sessions(), Licences: s.Licences(), Feed: s.Feed(), UoW: s, Clock: clock, Ids: memory.NewSeqIds(), Events: s,
 	})
-	return &appWorld{svc: svc, store: s}
+	return &appWorld{svc: svc, store: s, clock: clock, versions: map[string]int64{}}
 }
 
 var clockStart = time.Date(2026, 12, 22, 8, 0, 0, 0, time.UTC)
@@ -54,21 +57,26 @@ func (a *appWorld) unit(site, code string) (views.UnitView, error) {
 	return a.svc.GetUnit(context.Background(), site, code)
 }
 
-func (a *appWorld) setGate(site string, on bool) error {
+// changePolicy changes the policy of the site through the use case, keeping the settings edit leaves alone, and keeps
+// the answer.
+func (a *appWorld) changePolicy(site string, edit func(*usecases.ChangePolicyInput)) {
 	ctx := context.Background()
-	return a.store.Do(ctx, func(ctx context.Context) error {
-		p, err := policy.Default(shared.SiteCode(site))
-		if err != nil {
-			return err
-		}
-		if _, err := p.Change(policy.Settings{PreUseGate: on, InspectionValidityHours: 8, SessionMaxHours: 12}, false); err != nil {
-			return err
-		}
-		if p.Version() == 0 {
-			return nil
-		}
-		return a.store.Policies().Save(ctx, p, 0)
-	})
+	cur, err := a.svc.GetSitePolicy(ctx, site)
+	if err != nil {
+		a.err = err
+		return
+	}
+	in := usecases.ChangePolicyInput{
+		Site: site, LicenceCheck: cur.LicenceCheck, PreUseGate: cur.PreUseGate, InspectionValidityHours: cur.InspectionValidityHours,
+		SessionMaxHours: cur.SessionMaxHours, ExpectedVersion: cur.Version,
+	}
+	edit(&in)
+	_, a.err = a.svc.ChangeSitePolicy(ctx, in)
+}
+
+func (a *appWorld) setGate(site string, on bool) error {
+	a.changePolicy(site, func(in *usecases.ChangePolicyInput) { in.PreUseGate = on })
+	return a.err
 }
 
 func answersOf(spec string) map[string]string {
@@ -101,6 +109,7 @@ func registerAppSteps(sc *godog.ScenarioContext, a *appWorld) {
 	})
 	registerAppCommands(sc, a)
 	registerAppOutcomes(sc, a)
+	registerSessionSteps(sc, a)
 }
 
 func registerAppCommands(sc *godog.ScenarioContext, a *appWorld) {
