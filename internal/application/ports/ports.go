@@ -189,6 +189,14 @@ type IdempotencyStore interface {
 	Purge(ctx context.Context, cutoff time.Time, limit int) (int, error)
 }
 
+// OutboxRetention deletes the outbox rows that were published long enough ago.
+type OutboxRetention interface {
+	// PurgePublished deletes at most limit published rows whose publication is strictly before cutoff, oldest first,
+	// and returns how many it deleted. A row not yet published is never deleted. A limit below 1 is
+	// repository.ErrInvalidPurgeLimit. It is one bounded batch: the caller loops.
+	PurgePublished(ctx context.Context, cutoff time.Time, limit int) (int, error)
+}
+
 // UnitOfWork runs fn as ONE atomic unit: every port call fn makes with the ctx it is handed commits together when
 // fn returns nil, or rolls back together (saved rows and appended events) when fn returns an error or panics. The
 // error fn returns is returned unchanged; a panic goes on to the caller after the rollback.

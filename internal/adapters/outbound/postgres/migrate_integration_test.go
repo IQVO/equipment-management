@@ -15,14 +15,14 @@ import (
 	"github.com/claudioed/equipment-management/internal/testing/pgtest"
 )
 
-// allTables is every table the four migrations create, golang-migrate's own bookkeeping table aside.
+// allTables is every table the five migrations create, golang-migrate's own bookkeeping table aside.
 var allTables = []string{
 	"equipment_types", "equipment_units", "checklist_templates", "inspections",
-	"site_policies", "equipment_sessions", "licence_standings", "licence_feed_state", "processed_events", "idempotency_keys",
+	"site_policies", "equipment_sessions", "licence_standings", "licence_feed_state", "processed_events", "idempotency_keys", "outbox_events",
 }
 
 // latestMigration is the version of the newest migration pair in migrations/.
-const latestMigration = 4
+const latestMigration = 5
 
 func tableExists(ctx context.Context, t *testing.T, conn *pgx.Conn, table string) bool {
 	t.Helper()
@@ -149,6 +149,7 @@ func requireTables(ctx context.Context, t *testing.T, conn *pgx.Conn, tables []s
 // Each migration steps down and up on its own and leaves the ones before it alone.
 func TestEachMigrationStepsDownAndUpAlone(t *testing.T) {
 	for _, c := range []stepCase{
+		{"0005", 5, []string{"outbox_events"}, []string{"equipment_types", "equipment_units", "checklist_templates", "inspections", "site_policies", "equipment_sessions", "licence_standings", "licence_feed_state", "processed_events", "idempotency_keys"}},
 		{"0004", 4, []string{"idempotency_keys"}, []string{"equipment_types", "equipment_units", "checklist_templates", "inspections", "site_policies", "equipment_sessions", "licence_standings", "licence_feed_state", "processed_events"}},
 		{"0003", 3, []string{"site_policies", "equipment_sessions", "licence_standings", "licence_feed_state", "processed_events"}, []string{"equipment_types", "equipment_units", "checklist_templates", "inspections"}},
 		{"0002", 2, []string{"checklist_templates", "inspections"}, []string{"equipment_types", "equipment_units"}},
