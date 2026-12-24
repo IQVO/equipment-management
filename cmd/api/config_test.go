@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"pgregory.net/rapid"
 )
 
 func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
@@ -67,4 +69,19 @@ func TestNewLoggerLevels(t *testing.T) {
 	if !newLogger("debug").Enabled(ctx, -4) || newLogger("error").Enabled(ctx, 0) || !newLogger("").Enabled(ctx, 0) || newLogger("warning").Enabled(ctx, 0) {
 		t.Fatal("log levels are wrong")
 	}
+}
+
+// Any duration the standard library prints is read back when it is inside the bounds and refused when it is outside.
+func TestPropIntervalsAreAcceptedExactlyInsideTheirBounds(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		d := time.Duration(rapid.Int64Range(-int64(48*time.Hour), int64(48*time.Hour)).Draw(t, "d"))
+		got, err := parsePurgeInterval(d.String())
+		if inside := d > 0 && d <= maxPurgeInterval; (err == nil) != inside || (inside && got != d) {
+			t.Fatalf("parsePurgeInterval(%q) = %v, %v", d, got, err)
+		}
+		got, err = parseDrainDelay(d.String())
+		if inside := d >= 0 && d <= maxDrainDelay; (err == nil) != inside || (inside && got != d) {
+			t.Fatalf("parseDrainDelay(%q) = %v, %v", d, got, err)
+		}
+	})
 }
