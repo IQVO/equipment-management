@@ -23,7 +23,7 @@ Richest aggregate: `Unit` (package `equipment`). Binaries: the API (cmd/api) now
    (`.claude/rules/fleet/agent-authority.md`).
 4. **No outbound calls to sibling contexts without an ADR.** Cross-context data arrives as events kept in
    local copies (`.claude/rules/fleet/context-boundaries.md`).
-5. **An ADR comes first** for a new cross-context contract or any auth. Repo-specific rules (ADR 0001 to 0009):
+5. **An ADR comes first** for a new cross-context contract or any auth. Repo-specific rules (ADR 0001 to 0010):
    associates are opaque ids, no names, contact data, free text or photos, reasons are codes; every type
    grants `equip:<type code>` and no other type's `equip:` capability; `out_of_service` exists exactly while a
    unit is OUT_OF_SERVICE; every unit event carries the unit's version and its status AFTER the command.
@@ -72,7 +72,7 @@ make harness-test # unit-test the agent hooks
 make contract     # Schemathesis over apis/openapi.yaml (needs DATABASE_URL and st)
 ```
 
-The API serves the equipment-type and equipment-unit REST surface (`apis/openapi.yaml`, `docs/adr/0009-rest-surface.md`) over Postgres: `DATABASE_URL` is required (no in-memory mode), the variables are listed in `cmd/api/main.go`; the Kafka settings and the outbox arrive with the events change.
+The API serves the REST surface for equipment types and units, checklist templates, inspections, sessions and site policy (`apis/openapi.yaml`, `docs/adr/0009-rest-surface.md`, `docs/adr/0010-rest-surface-checklists-inspections-sessions-policy.md`) over Postgres and runs the session sweep every `SESSION_SWEEP_INTERVAL`: `DATABASE_URL` is required (no in-memory mode), the variables are listed in `cmd/api/main.go`; the Kafka settings and the outbox arrive with the events change.
 
 ## Where things are written down (read before editing the matching area)
 
