@@ -58,6 +58,9 @@ func TestTheListingsAreServedByTheirIndexesInSortOrder(t *testing.T) {
 			       CASE WHEN i % 2 = 0 THEN 1 ELSE 2 END FROM generate_series(1, 6000) i`,
 		`INSERT INTO inspections (id, unit_id, site, template_id, template_version, associate_id, answers, result, recorded_at)
 			SELECT 'i' || lpad(i::text, 6, '0'), 'u' || lpad((i % 50 + 1)::text, 6, '0'), 'S1', 'pre-use', 1, 'a1', '{}', 'PASS', now() - (i || ' minutes')::interval FROM generate_series(1, 6000) i`,
+		`INSERT INTO checklist_templates (template_id, version, title, items, published_at)
+			SELECT 'tpl-' || lpad(i::text, 5, '0'), v, 'T', '[{"code":"a","text":"t","required":true,"allow_not_applicable":false}]'::jsonb, now()
+			FROM generate_series(1, 700) i, generate_series(1, 3) v`,
 		`ANALYZE`,
 	} {
 		if _, err := w.pool.Exec(ctx, s); err != nil {
@@ -73,6 +76,9 @@ func TestTheListingsAreServedByTheirIndexesInSortOrder(t *testing.T) {
 		index   string
 		sorts   bool // the listing may sort: it returns a handful of sites
 	}{
+		// The primary key holds the versions of an id ascending and the latest is wanted: the planner reads the ids in index
+		// order and sorts only the few versions of one id (an incremental sort), never the table.
+		{"the latest template of each id, by id", true, postgres.ListLatestTemplatesSQL, []any{"tpl-00100", 50}, "checklist_templates_pkey", true},
 		{"units of a site by code", true, postgres.ListUnitsSQL, []any{"S1", "", "", "C-000100", 50}, "equipment_units_natural_key", false},
 		{"units of a site by status", true, postgres.ListUnitsSQL, []any{"S1", "", "AVAILABLE", "", 50}, "equipment_units_natural_key", false},
 		{"any unit of a type", false, postgres.AnyUnitOfTypeSQL, []any{"type-3"}, "equipment_units_type", false},

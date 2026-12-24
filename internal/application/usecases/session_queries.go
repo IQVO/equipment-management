@@ -130,3 +130,8 @@ func sessionCursor(token string) (*repository.SessionAfter, error) {
 func sessionToken(s *session.Session) string {
 	return paging.Encode(s.StartedAt().UTC().Format(time.RFC3339Nano), s.ID().String())
 }
+
+// CountActiveSessions returns how many sessions are ACTIVE, at every site: the gauge the sweep loop reports.
+func (s *Service) CountActiveSessions(ctx context.Context) (int, error) {
+	return s.d.Sessions.CountActive(ctx)
+}

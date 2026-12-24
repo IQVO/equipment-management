@@ -87,6 +87,12 @@ type ListTypesQuery struct {
 	Cursor string
 }
 
+// ListTemplatesQuery selects a page of the checklist templates: the latest version of each, by template id.
+type ListTemplatesQuery struct {
+	Limit  int
+	Cursor string
+}
+
 // ListUnitsQuery selects a page of the units of one site, optionally of one type or one status.
 type ListUnitsQuery struct {
 	Site     string

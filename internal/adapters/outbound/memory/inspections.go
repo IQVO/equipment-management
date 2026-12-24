@@ -60,6 +60,37 @@ func (r templates) Latest(ctx context.Context, id shared.TemplateID) (t *inspect
 	return t, err
 }
 
+// ListLatest returns the highest version of each template id, by id bytewise, strictly after the cursor.
+func (r templates) ListLatest(ctx context.Context, f repository.TemplateFilter) (out []*inspection.Template, err error) {
+	if f.Limit < 1 {
+		return nil, repository.ErrInvalidFilter
+	}
+	r.s.locked(ctx, func() {
+		latest := map[string]inspection.TemplateSnapshot{}
+		for k, snap := range r.s.st.templates {
+			if k.id > f.After.String() && snap.Version > latest[k.id].Version {
+				latest[k.id] = snap
+			}
+		}
+		ids := make([]string, 0, len(latest))
+		for id := range latest {
+			ids = append(ids, id)
+		}
+		slices.Sort(ids)
+		if len(ids) > f.Limit {
+			ids = ids[:f.Limit]
+		}
+		for _, id := range ids {
+			var t *inspection.Template
+			if t, err = inspection.RestoreTemplate(latest[id]); err != nil {
+				return
+			}
+			out = append(out, t)
+		}
+	})
+	return out, err
+}
+
 // Inspections returns the ports.InspectionRepo view of the store.
 func (s *Store) Inspections() ports.InspectionRepo { return inspections{s} }
 

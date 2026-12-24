@@ -38,6 +38,20 @@ func typeCursor(token string) (shared.TypeCode, error) {
 	return shared.TypeCode(parts[0]), nil
 }
 
+func templateCursor(token string) (shared.TemplateID, error) {
+	if token == "" {
+		return "", nil
+	}
+	parts, err := paging.Decode(token, 1)
+	if err != nil {
+		return "", invalidQuery(err)
+	}
+	if !shared.TemplateID(parts[0]).Valid() {
+		return "", invalidQuery(paging.ErrInvalidCursor)
+	}
+	return shared.TemplateID(parts[0]), nil
+}
+
 func unitCursor(token string) (shared.UnitCode, error) {
 	if token == "" {
 		return "", nil

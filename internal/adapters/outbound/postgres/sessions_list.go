@@ -27,6 +27,8 @@ const (
 		ORDER BY started_at, id LIMIT $3`
 
 	activeSites = `SELECT DISTINCT site FROM equipment_sessions WHERE status = 'ACTIVE' ORDER BY site`
+
+	countActiveSessions = `SELECT count(*) FROM equipment_sessions WHERE status = 'ACTIVE'`
 )
 
 func restoreSessions(rows pgx.Rows) ([]*session.Session, error) {
@@ -104,4 +106,13 @@ func (r *SessionRepo) ActiveSites(ctx context.Context) ([]shared.SiteCode, error
 		return nil, fmt.Errorf("list the sites with active sessions: %w", err)
 	}
 	return sites, nil
+}
+
+// CountActive implements ports.SessionRepo.
+func (r *SessionRepo) CountActive(ctx context.Context) (int, error) {
+	var n int
+	if err := queryFor(ctx, r.pool).QueryRow(ctx, countActiveSessions).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count the active sessions: %w", err)
+	}
+	return n, nil
 }
