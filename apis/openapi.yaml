@@ -1,0 +1,1064 @@
+openapi: 3.1.0
+info:
+  title: equipment-management API
+  version: 1.0.0
+  description: |
+    The operator-handled equipment of the warehouse (ADR 0001, ADR 0009): the **equipment types** a business defines
+    (a reach truck, a pallet jack, a tote cart) and the **equipment units** registered at a site. A type is global, keyed
+    by its `code`, and says what a unit of it grants (`capabilities`, always including `equip:<code>`), the limits it
+    carries, the licence its driver holds and whether it is inspected before use. A unit is keyed by its site and its
+    `unit_code` and kept for ever; its `status` is `AVAILABLE`, `AWAITING_INSPECTION`, `IN_USE`, `CHARGING` or
+    `OUT_OF_SERVICE` (ADR 0002).
+
+    This part of the API covers the types and the availability commands of a unit. The checklist templates, the
+    pre-use inspections, the sessions (sign-on and sign-off), the site policy and the licence copy follow in the next
+    change; a unit in use goes out of service through its session, which the use case ends in the same unit of work.
+
+    A type is replaced as a whole (`PUT`), with the `version` the caller read: another version is `409 concurrent-update`.
+    A type that requires a pre-use check pins a published checklist version (`unknown-template` until it is).
+    `max_lift_height_m` is metres with one decimal, from 0.1 to 30.0. A limit that is present is at least 1; leave a limit
+    out to say "none". An out-of-service reason is a code, never free text.
+
+    Every `POST` and `PUT` is idempotent: send an `Idempotency-Key` (1 to 128 printable ASCII characters); a replay
+    carries `Idempotency-Replayed: true` and is byte-identical to the first answer; the same key with another request is
+    `409 idempotency-key-reused`. A creation needs a new key per logical action, and so does every attempt of a command
+    on a unit: never derive a key from the target state. A retried request is answered from the store only when its first
+    answer is final for it: successes and FINAL refusals replay for 24 hours; a RETRYABLE refusal (`not-found`,
+    `type-not-found`, `concurrent-update`, `no-change`, `already-out-of-service`, `not-out-of-service`,
+    `illegal-transition`) is not stored, the key is released and the retry executes again. A `5xx` is never stored.
+    Lists are keyset paged (`limit`, `cursor`) and answer `{items, nextCursor}`. Errors are RFC 7807 problem documents
+    with `type = https://errors.equipment-management.warehouse-systems.dev/<slug>`. A transient database refusal
+    (serialization failure, statement timeout, a connection that cannot be made or was lost, a server shutting down, too
+    many connections) is `503 temporarily-unavailable` with `Retry-After`; send the same request again. A body is at most
+    64 KiB (`413 payload-too-large`) and must be `application/json` (`415 unsupported-media-type`); a command that takes
+    no body refuses one (`400 malformed-request-body`). A duplicate member of a JSON object is not detected (the last one
+    wins). Every answer carries `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. Answers kept under an
+    `Idempotency-Key` are purged after the 24 hour window. There is no authentication layer (fleet decision 2026-09-11).
+  contact:
+    name: equipment-management maintainers
+    url: https://github.com/IQVO/equipment-management
+  license:
+    name: UNLICENSED
+servers:
+  - url: http://localhost:8080
+    description: Local development
+tags:
+  - name: Equipment types
+    description: The kinds of equipment, global to the fleet and keyed by their code.
+  - name: Equipment units
+    description: The units of a site, keyed by site and unit code, and the commands that change their availability.
+  - name: Health
+    description: Liveness, readiness and metrics probes.
+
+paths:
+  /equipment-types:
+    post:
+      operationId: defineType
+      summary: Define an equipment type
+      description: |
+        Defines a type at version 1. A code that has a type already is `409 type-already-defined`: replace it with
+        `PUT /equipment-types/{code}` instead. A powered truck requires a pre-use check and names the qualification
+        its driver holds. Pinning a checklist version nobody published is `422 unknown-template`. Requires an
+        `Idempotency-Key`. The answer carries the `Location` of the new type.
+      tags: [Equipment types]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DefineTypeRequest"
+            example:
+              code: reach-truck
+              name: Reach truck
+              class: POWERED_TRUCK
+              capabilities: ["access:lift-high", "hu:pallet"]
+              limits: { max_load_kg: 2500, max_lift_height_m: 9.5, positions: 1 }
+              licence_qualification: reach-truck
+              requires_pre_use_check: true
+              checklist_template_id: pre-use
+              checklist_template_version: 1
+      responses:
+        "201":
+          description: The type is defined.
+          headers:
+            Idempotency-Replayed:
+              $ref: "#/components/headers/IdempotencyReplayed"
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EquipmentType"
+              example:
+                code: reach-truck
+                name: Reach truck
+                class: POWERED_TRUCK
+                capabilities: ["access:lift-high", "equip:reach-truck", "hu:pallet"]
+                limits: { max_load_kg: 2500, max_lift_height_m: 9.5, positions: 1 }
+                licence_qualification: reach-truck
+                requires_pre_use_check: true
+                checklist_template_id: pre-use
+                checklist_template_version: 1
+                version: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/TypeConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/TypeUnprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/RouterProblem"
+    get:
+      operationId: listTypes
+      summary: List the equipment types
+      description: A page of the types ordered by code, optionally of one class. Keyset paged with `limit` (1 to 500, default 100) and `cursor`.
+      tags: [Equipment types]
+      parameters:
+        - name: class
+          in: query
+          required: false
+          description: Only the types of this class.
+          schema: { $ref: "#/components/schemas/TypeClass" }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of types.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EquipmentTypePage"
+              example:
+                items:
+                  - code: pallet-jack
+                    name: Pallet jack
+                    class: MOBILE_AID
+                    capabilities: ["access:floor", "equip:pallet-jack", "hu:pallet"]
+                    limits: { max_load_kg: 2000, positions: 2 }
+                    requires_pre_use_check: false
+                    version: 1
+                nextCursor: ""
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/RouterProblem"
+  /equipment-types/{code}:
+    parameters:
+      - $ref: "#/components/parameters/TypeCode"
+    get:
+      operationId: getType
+      summary: Read an equipment type
+      description: The type with the code. A type that is not defined is `404 not-found`.
+      tags: [Equipment types]
+      responses:
+        "200":
+          description: The type.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EquipmentType"
+              example:
+                code: pallet-jack
+                name: Pallet jack
+                class: MOBILE_AID
+                capabilities: ["access:floor", "equip:pallet-jack", "hu:pallet"]
+                limits: { max_load_kg: 2000, positions: 2 }
+                requires_pre_use_check: false
+                version: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/RouterProblem"
+    put:
+      operationId: redefineType
+      summary: Replace an equipment type
+      description: |
+        Replaces every definable field of the type; a limit or a field the body leaves out is removed. The body names the
+        `version` the caller read: another stored version is `409 concurrent-update` (read the type again). The class of a
+        type that has units never changes (`409 type-has-units`), and a body equal to the stored definition is
+        `409 no-change`. A successful replacement raises the version by one. Requires an `Idempotency-Key`.
+      tags: [Equipment types]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RedefineTypeRequest"
+            example:
+              name: Hand pallet jack
+              class: MOBILE_AID
+              capabilities: ["hu:pallet"]
+              limits: { max_load_kg: 2200 }
+              version: 1
+      responses:
+        "200":
+          description: The type is replaced.
+          headers:
+            Idempotency-Replayed:
+              $ref: "#/components/headers/IdempotencyReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EquipmentType"
+              example:
+                code: pallet-jack
+                name: Hand pallet jack
+                class: MOBILE_AID
+                capabilities: ["equip:pallet-jack", "hu:pallet"]
+                limits: { max_load_kg: 2200 }
+                requires_pre_use_check: false
+                version: 2
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/TypeConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/TypeUnprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/RouterProblem"
+  /sites/{site}/equipment-units:
+    parameters:
+      - $ref: "#/components/parameters/Site"
+    post:
+      operationId: registerUnit
+      summary: Register an equipment unit
+      description: |
+        Registers a unit of a type at the site. It starts `AVAILABLE`, or `AWAITING_INSPECTION` when its type requires a
+        pre-use check and the site's pre-use gate is on. A type that is not defined is `404 type-not-found` (RETRYABLE:
+        it may be defined later); a site and unit code that are taken, for ever, are `409 unit-already-registered`.
+        Requires an `Idempotency-Key`. The answer carries the `Location` of the new unit.
+      tags: [Equipment units]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterUnitRequest"
+            example:
+              unit_code: RT-01
+              type_code: reach-truck
+      responses:
+        "201":
+          description: The unit is registered.
+          headers:
+            Idempotency-Replayed:
+              $ref: "#/components/headers/IdempotencyReplayed"
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EquipmentUnit"
+              example:
+                unit_id: 0194f3c2-7b1a-7c3e-8a5d-000000000001
+                site: WH1
+                unit_code: RT-01
+                type_code: reach-truck
+                status: AWAITING_INSPECTION
+                version: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/TypeNotFound"
+        "409":
+          $ref: "#/components/responses/UnitConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnitUnprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/RouterProblem"
+    get:
+      operationId: listUnits
+      summary: List the equipment units of a site
+      description: A page of the units of the site ordered by unit code, optionally of one type or one status. Keyset paged with `limit` (1 to 500, default 100) and `cursor`.
+      tags: [Equipment units]
+      parameters:
+        - name: type
+          in: query
+          required: false
+          description: Only the units of this type.
+          schema: { $ref: "#/components/schemas/TypeCode" }
+        - name: status
+          in: query
+          required: false
+          description: Only the units in this status.
+          schema: { $ref: "#/components/schemas/UnitStatus" }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of units.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EquipmentUnitPage"
+              example:
+                items:
+                  - unit_id: 0194f3c2-7b1a-7c3e-8a5d-000000000001
+                    site: WH1
+                    unit_code: PJ-01
+                    type_code: pallet-jack
+                    status: AVAILABLE
+                    version: 1
+                nextCursor: ""
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/RouterProblem"
+  /sites/{site}/equipment-units/{code}:
+    parameters:
+      - $ref: "#/components/parameters/Site"
+      - $ref: "#/components/parameters/UnitCode"
+    get:
+      operationId: getUnit
+      summary: Read an equipment unit
+      description: |
+        The unit with the code at the site. `inspection_valid_until` is the instant the unit's last pre-use pass stops
+        covering a sign-on, read at the site's validity window now; it is absent while the unit holds no pass.
+      tags: [Equipment units]
+      responses:
+        "200":
+          description: The unit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EquipmentUnit"
+              example:
+                unit_id: 0194f3c2-7b1a-7c3e-8a5d-000000000001
+                site: WH1
+                unit_code: RT-01
+                type_code: reach-truck
+                status: OUT_OF_SERVICE
+                out_of_service: { reason: REPAIR, since: "2026-12-20T12:00:00Z" }
+                version: 3
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/RouterProblem"
+  /sites/{site}/equipment-units/{code}/out-of-service-periods:
+    parameters:
+      - $ref: "#/components/parameters/Site"
+      - $ref: "#/components/parameters/UnitCode"
+    post:
+      operationId: takeUnitOutOfService
+      summary: Take a unit out of service
+      description: |
+        Starts an out-of-service period for a reason a person may name: `REPAIR`, `DAMAGE`, `MAINTENANCE` or `OTHER`
+        (`422 unknown-out-of-service-reason` otherwise; `FAILED_INSPECTION` and `DEFECT_REPORTED` are set by the system).
+        A unit that is already out of service is `409 already-out-of-service`. A unit in use leaves service through its
+        session, which ends first in the same unit of work. Requires an `Idempotency-Key`: a new key for every attempt.
+      tags: [Equipment units]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TakeOutOfServiceRequest"
+            example:
+              reason: REPAIR
+      responses:
+        "200":
+          description: The unit is out of service.
+          headers:
+            Idempotency-Replayed:
+              $ref: "#/components/headers/IdempotencyReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EquipmentUnit"
+              example:
+                unit_id: 0194f3c2-7b1a-7c3e-8a5d-000000000001
+                site: WH1
+                unit_code: RT-01
+                type_code: reach-truck
+                status: OUT_OF_SERVICE
+                out_of_service: { reason: REPAIR, since: "2026-12-20T12:00:00Z" }
+                version: 2
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/UnitCommandConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnitUnprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/RouterProblem"
+  /sites/{site}/equipment-units/{code}/returns-to-service:
+    parameters:
+      - $ref: "#/components/parameters/Site"
+      - $ref: "#/components/parameters/UnitCode"
+    post:
+      operationId: returnUnitToService
+      summary: Return a unit to service
+      description: |
+        Brings a unit that is out of service back, to `AWAITING_INSPECTION` when its type requires a pre-use check and
+        the site's pre-use gate is on, to `AVAILABLE` otherwise; the unit's last pass is cleared. A unit that is not out of
+        service is `409 not-out-of-service`. The request has no body. Requires an `Idempotency-Key`.
+      tags: [Equipment units]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The unit is back in service.
+          headers:
+            Idempotency-Replayed:
+              $ref: "#/components/headers/IdempotencyReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EquipmentUnit"
+              example:
+                unit_id: 0194f3c2-7b1a-7c3e-8a5d-000000000001
+                site: WH1
+                unit_code: RT-01
+                type_code: reach-truck
+                status: AWAITING_INSPECTION
+                version: 3
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/UnitCommandConflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/RouterProblem"
+  /sites/{site}/equipment-units/{code}/defect-reports:
+    parameters:
+      - $ref: "#/components/parameters/Site"
+      - $ref: "#/components/parameters/UnitCode"
+    post:
+      operationId: reportDefect
+      summary: Report a defect on a unit in use
+      description: |
+        The floor client's "report defect": takes a unit in use out of service with the fixed reason `DEFECT_REPORTED`
+        and ends its session (`UNIT_OUT_OF_SERVICE`) in the same unit of work. A unit that is not in use is
+        `409 illegal-transition` (RETRYABLE: it may be signed on to later). The request has no body. Requires an
+        `Idempotency-Key`.
+      tags: [Equipment units]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The unit is out of service with the reason `DEFECT_REPORTED`.
+          headers:
+            Idempotency-Replayed:
+              $ref: "#/components/headers/IdempotencyReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EquipmentUnit"
+              example:
+                unit_id: 0194f3c2-7b1a-7c3e-8a5d-000000000001
+                site: WH1
+                unit_code: RT-01
+                type_code: reach-truck
+                status: OUT_OF_SERVICE
+                out_of_service: { reason: DEFECT_REPORTED, since: "2026-12-20T12:00:00Z" }
+                version: 4
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/UnitCommandConflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/RouterProblem"
+  /sites/{site}/equipment-units/{code}/charging-starts:
+    parameters:
+      - $ref: "#/components/parameters/Site"
+      - $ref: "#/components/parameters/UnitCode"
+    post:
+      operationId: startCharging
+      summary: Put a unit on its charger
+      description: |
+        Puts an `AVAILABLE` unit on its charger: it is `CHARGING`, and a charging unit refuses sign-on. Any other status is
+        `409 illegal-transition`. The request has no body. Requires an `Idempotency-Key`.
+      tags: [Equipment units]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The unit is charging.
+          headers:
+            Idempotency-Replayed:
+              $ref: "#/components/headers/IdempotencyReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EquipmentUnit"
+              example:
+                unit_id: 0194f3c2-7b1a-7c3e-8a5d-000000000001
+                site: WH1
+                unit_code: RT-01
+                type_code: reach-truck
+                status: CHARGING
+                version: 5
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/UnitCommandConflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/RouterProblem"
+  /sites/{site}/equipment-units/{code}/charging-ends:
+    parameters:
+      - $ref: "#/components/parameters/Site"
+      - $ref: "#/components/parameters/UnitCode"
+    post:
+      operationId: endCharging
+      summary: Take a unit off its charger
+      description: |
+        Takes a `CHARGING` unit off its charger: it is `AVAILABLE` again. Any other status is `409 illegal-transition`.
+        The request has no body. Requires an `Idempotency-Key`.
+      tags: [Equipment units]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The unit is available.
+          headers:
+            Idempotency-Replayed:
+              $ref: "#/components/headers/IdempotencyReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EquipmentUnit"
+              example:
+                unit_id: 0194f3c2-7b1a-7c3e-8a5d-000000000001
+                site: WH1
+                unit_code: RT-01
+                type_code: reach-truck
+                status: AVAILABLE
+                version: 6
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/UnitCommandConflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/RouterProblem"
+
+  /healthz:
+    get:
+      operationId: getHealth
+      summary: Liveness
+      description: Answers `200` while the process runs. It never flips on shutdown.
+      tags: [Health]
+      responses:
+        "200":
+          description: Alive.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Status"
+              example: { status: ok }
+  /readyz:
+    get:
+      operationId: getReadiness
+      summary: Readiness
+      description: |
+        `200 {"status":"ready"}` while the service takes traffic. `503 {"status":"not_ready"}` once shutdown started
+        (the drain gate), and `503` `dependency-unavailable` problem naming the dependency while Postgres does not
+        answer a ping (the verdict is cached for a few seconds).
+      tags: [Health]
+      responses:
+        "200":
+          description: Ready.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Status"
+              example: { status: ready }
+        "503":
+          description: Draining or a dependency is down.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Status"
+              example: { status: not_ready }
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://errors.equipment-management.warehouse-systems.dev/dependency-unavailable
+                title: A runtime dependency is unavailable
+                status: 503
+                detail: "not ready: postgres"
+                instance: /readyz
+  /metrics:
+    get:
+      operationId: getMetrics
+      summary: Prometheus metrics
+      description: The Prometheus text exposition of the process and request metrics.
+      tags: [Health]
+      responses:
+        "200":
+          description: Metrics in the Prometheus text format.
+          content:
+            text/plain:
+              schema: { type: string }
+              example: "# HELP equipment_management_http_requests_total HTTP requests by method, route pattern and status."
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+components:
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: A unique value per logical request, 1 to 128 printable ASCII characters. A retry sends the same key and body.
+      schema: { type: string, minLength: 1, maxLength: 128, pattern: "^[ -~]+$" }
+    Site:
+      name: site
+      in: path
+      required: true
+      description: The site code. 1 to 64 bytes of valid UTF-8, no control character, no surrounding whitespace; percent-decoded before it is checked.
+      schema: { type: string, minLength: 1, maxLength: 64 }
+    UnitCode:
+      name: code
+      in: path
+      required: true
+      description: The unit code, unique at its site.
+      schema: { $ref: "#/components/schemas/UnitCode" }
+    TypeCode:
+      name: code
+      in: path
+      required: true
+      description: The type code.
+      schema: { $ref: "#/components/schemas/TypeCode" }
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: The page size, 1 to 500. The default is 100.
+      schema: { type: integer, minimum: 1, maximum: 500 }
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: The `nextCursor` of the previous page. An opaque token this service made; any other value is `400 invalid-query`.
+      schema: { type: string, minLength: 1 }
+  headers:
+    IdempotencyReplayed:
+      description: "`true` on a response replayed from the stored answer of an earlier request with the same `Idempotency-Key`."
+      schema: { type: string, enum: ["true"] }
+    Location:
+      description: The path of the created resource.
+      schema: { type: string }
+    RetryAfter:
+      description: Seconds to wait before sending the same request again.
+      schema: { type: string }
+  responses:
+    BadRequest:
+      description: |
+        The request itself is malformed. Problem types: `malformed-request-body` (also a body sent to a command that takes
+        none, and a `PUT` without its `version`), `unknown-query-parameter`, `invalid-query-parameter`,
+        `invalid-path-parameter`, `invalid-query` (a limit outside 1 to 500, a cursor this service did not make, a class or
+        status that does not exist), `idempotency-key-required`, `idempotency-key-invalid`.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://errors.equipment-management.warehouse-systems.dev/invalid-query-parameter
+            title: Query parameter is invalid
+            status: 400
+            detail: "query parameter is invalid: limit must be an integer"
+            instance: /sites/WH1/equipment-units
+    NotFound:
+      description: |
+        The type or the unit does not exist (`not-found`). RETRYABLE: it may be defined or registered by a later request.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://errors.equipment-management.warehouse-systems.dev/not-found
+            title: Not found
+            status: 404
+            detail: "unit RT-99 at WH1: ports: not found"
+            instance: /sites/WH1/equipment-units/RT-99
+    TypeNotFound:
+      description: |
+        The type the unit is registered for is not defined (`type-not-found`). RETRYABLE: a later request may define it.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://errors.equipment-management.warehouse-systems.dev/type-not-found
+            title: The equipment type is not defined
+            status: 404
+            detail: "the equipment type is not defined: ports: not found: reach-truck"
+            instance: /sites/WH1/equipment-units
+    TypeConflict:
+      description: |
+        A conflict. Problem types: `idempotency-key-reused`, `type-already-defined` (FINAL), `concurrent-update`
+        (RETRYABLE: the version is not the stored one, or another request wrote the type first), `type-has-units`
+        (FINAL: the class of a type with units never changes), `no-change` (RETRYABLE: the type already has that
+        definition).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://errors.equipment-management.warehouse-systems.dev/type-already-defined
+            title: A type with that code is already defined
+            status: 409
+            detail: "a type with that code is already defined: reach-truck"
+            instance: /equipment-types
+    TypeUnprocessable:
+      description: |
+        A value the domain refuses. Problem types: `invalid-type` (a code, a name, a class, a licence name or a rule of the
+        class: a powered truck requires a pre-use check and a licence, a check pins a checklist), `invalid-capability` (a
+        grant that is not `access:`, `hu:` or `equip:` with a name of 1 to 40 of a-z 0-9 -, more than 8 grants, or the
+        `equip:` capability of another type), `invalid-limits` (a limit out of its range, a limit given as 0 or less, a lift
+        height that is not a multiple of 0.1), `unknown-template` (the pinned checklist version is not published). All FINAL.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://errors.equipment-management.warehouse-systems.dev/invalid-limits
+            title: Limits are invalid
+            status: 422
+            detail: "limits are invalid: max_lift_height_m must be from 0.1 to 30.0 in steps of 0.1"
+            instance: /equipment-types
+    UnitConflict:
+      description: |
+        A conflict. Problem types: `idempotency-key-reused`, `unit-already-registered` (FINAL: a site and unit code are held
+        for ever), `concurrent-update` (RETRYABLE: another request wrote first).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://errors.equipment-management.warehouse-systems.dev/unit-already-registered
+            title: A unit with that site and code is already registered
+            status: 409
+            detail: "a unit with that site and unit code is already registered: unit RT-01 at WH1"
+            instance: /sites/WH1/equipment-units
+    UnitUnprocessable:
+      description: |
+        A value the domain refuses. Problem types: `invalid-unit` (a unit code outside 1 to 32 of A-Z a-z 0-9 . _ -, starting
+        with a letter or digit, or a site the domain refuses), `invalid-type` (a type code outside its shape),
+        `unknown-out-of-service-reason` (a reason a person may not name). All FINAL.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://errors.equipment-management.warehouse-systems.dev/unknown-out-of-service-reason
+            title: The out-of-service reason is not one a person may name
+            status: 422
+            detail: "the reason is not one a person may name"
+            instance: /sites/WH1/equipment-units/RT-01/out-of-service-periods
+    UnitCommandConflict:
+      description: |
+        A conflict or a status the command does not fit. Problem types: `idempotency-key-reused`, `concurrent-update`
+        (RETRYABLE), `already-out-of-service` (RETRYABLE), `not-out-of-service` (RETRYABLE), `illegal-transition`
+        (RETRYABLE: the unit's status may change back).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://errors.equipment-management.warehouse-systems.dev/illegal-transition
+            title: The unit's status does not allow this command
+            status: 409
+            detail: "the transition is not allowed from the unit's status"
+            instance: /sites/WH1/equipment-units/RT-01/charging-starts
+    PayloadTooLarge:
+      description: |
+        The request body is over 64 KiB (`payload-too-large`), by its declared length or by what was read. Nothing is stored
+        under the `Idempotency-Key`.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://errors.equipment-management.warehouse-systems.dev/payload-too-large
+            title: The request body is too large
+            status: 413
+            detail: request body is larger than 64 KiB
+            instance: /equipment-types
+    UnsupportedMediaType:
+      description: |
+        The request has a body whose `Content-Type` is not `application/json` (with no charset or `utf-8`):
+        `unsupported-media-type`. A request without a body takes no `Content-Type`. Nothing is stored under the
+        `Idempotency-Key`.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://errors.equipment-management.warehouse-systems.dev/unsupported-media-type
+            title: The request body must be application/json
+            status: 415
+            detail: the request body must be application/json
+            instance: /equipment-types
+    RouterProblem:
+      description: |
+        What the router answers before an operation runs, as a problem document: `not-found` (404) for a path no operation
+        has or one that holds a NUL byte, `method-not-allowed` (405, with an `Allow` header listing the methods of the path).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://errors.equipment-management.warehouse-systems.dev/method-not-allowed
+            title: Method not allowed
+            status: 405
+            detail: the method is not supported on this path
+            instance: /equipment-types/pallet-jack
+    InternalError:
+      description: An unexpected error (`internal-error`). The cause is logged, never echoed. Never stored under an `Idempotency-Key`.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://errors.equipment-management.warehouse-systems.dev/internal-error
+            title: Internal server error
+            status: 500
+            detail: an unexpected error occurred
+            instance: /equipment-types
+    Unavailable:
+      description: |
+        A transient database refusal (`temporarily-unavailable`: a serialization failure or a statement timeout).
+        Nothing was committed; send the same request again after `Retry-After`. Never stored under an `Idempotency-Key`.
+        Also answered when the database cannot be reached, is shutting down or has no free connection.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://errors.equipment-management.warehouse-systems.dev/temporarily-unavailable
+            title: The request could not be completed right now; retry
+            status: 503
+            detail: the database could not complete the request in time; retry the same request
+            instance: /equipment-types
+  schemas:
+    Status:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string }
+    TypeCode:
+      type: string
+      description: The code of a type, 1 to 40 characters of a-z 0-9 -, starting with a lower-case letter or digit.
+      minLength: 1
+      maxLength: 40
+      pattern: "^[a-z0-9][a-z0-9-]*$"
+    UnitCode:
+      type: string
+      description: The code of a unit at its site, 1 to 32 characters of A-Z a-z 0-9 . _ -, starting with a letter or digit. Compared exactly.
+      minLength: 1
+      maxLength: 32
+      pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+    TypeClass:
+      type: string
+      description: The class of a type. A powered truck requires a pre-use check and a licence.
+      enum: [POWERED_TRUCK, MOBILE_AID, DEVICE]
+    UnitStatus:
+      type: string
+      enum: [AVAILABLE, AWAITING_INSPECTION, IN_USE, CHARGING, OUT_OF_SERVICE]
+    Capability:
+      type: string
+      description: "A grant, `access:<name>`, `hu:<name>` or `equip:<name>`, the name 1 to 40 characters of a-z 0-9 -. A type may name only its own `equip:` capability."
+      pattern: "^(access|hu|equip):[a-z0-9-]{1,40}$"
+    OutOfServiceReason:
+      type: string
+      description: Why a unit is out of service. A person names `REPAIR`, `DAMAGE`, `MAINTENANCE` or `OTHER`; the system sets the other two.
+      enum: [FAILED_INSPECTION, DEFECT_REPORTED, REPAIR, DAMAGE, MAINTENANCE, OTHER]
+    Limits:
+      type: object
+      description: The limits of a type. A limit that is not set is left out.
+      additionalProperties: false
+      properties:
+        max_load_kg: { type: integer, minimum: 1, maximum: 100000 }
+        max_lift_height_m: { type: number, minimum: 0.1, maximum: 30.0, description: Metres with one decimal; a value that is not a multiple of 0.1 is `422 invalid-limits`. }
+        positions: { type: integer, minimum: 1, maximum: 64 }
+    TypeSpec:
+      type: object
+      description: What a person defines about a type.
+      required: [name, class]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80, description: 1 to 80 characters without a control character; surrounding whitespace is trimmed. }
+        class: { $ref: "#/components/schemas/TypeClass" }
+        capabilities:
+          type: array
+          maxItems: 9
+          description: The grants besides `equip:<code>`, which the type always has. At most 8 distinct grants.
+          items: { $ref: "#/components/schemas/Capability" }
+        limits: { $ref: "#/components/schemas/Limits" }
+        licence_qualification: { type: string, minLength: 1, maxLength: 80, description: The qualification a driver holds, as workforce-scheduling names it. Opaque here. }
+        requires_pre_use_check: { type: boolean, default: false }
+        checklist_template_id: { type: string, minLength: 1, maxLength: 40, pattern: "^[a-z0-9][a-z0-9-]*$" }
+        checklist_template_version: { type: integer, minimum: 1 }
+    DefineTypeRequest:
+      description: The definition of a new type and the code that names it.
+      allOf:
+        - $ref: "#/components/schemas/TypeSpec"
+        - type: object
+          required: [code]
+          properties:
+            code: { $ref: "#/components/schemas/TypeCode" }
+    RedefineTypeRequest:
+      description: The whole definition again, and the version of the type the caller read. The code is the path's.
+      allOf:
+        - $ref: "#/components/schemas/TypeSpec"
+        - type: object
+          required: [version]
+          properties:
+            version: { type: integer, format: int64, minimum: 0 }
+    EquipmentType:
+      type: object
+      required: [code, name, class, capabilities, requires_pre_use_check, version]
+      properties:
+        code: { $ref: "#/components/schemas/TypeCode" }
+        name: { type: string }
+        class: { $ref: "#/components/schemas/TypeClass" }
+        capabilities:
+          type: array
+          description: Sorted and distinct; always includes `equip:<code>`.
+          items: { $ref: "#/components/schemas/Capability" }
+        limits: { $ref: "#/components/schemas/Limits" }
+        licence_qualification: { type: string }
+        requires_pre_use_check: { type: boolean }
+        checklist_template_id: { type: string }
+        checklist_template_version: { type: integer }
+        version: { type: integer, format: int64, minimum: 1 }
+    EquipmentTypePage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/EquipmentType" }
+        nextCursor: { type: string, description: The cursor of the next page; absent on the last page. }
+    RegisterUnitRequest:
+      type: object
+      required: [unit_code, type_code]
+      properties:
+        unit_code: { $ref: "#/components/schemas/UnitCode" }
+        type_code: { $ref: "#/components/schemas/TypeCode" }
+    TakeOutOfServiceRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          description: "`REPAIR`, `DAMAGE`, `MAINTENANCE` or `OTHER`. Any other value is `422 unknown-out-of-service-reason`."
+          enum: [REPAIR, DAMAGE, MAINTENANCE, OTHER]
+    OutOfService:
+      type: object
+      required: [reason, since]
+      properties:
+        reason: { $ref: "#/components/schemas/OutOfServiceReason" }
+        since: { type: string, format: date-time }
+    EquipmentUnit:
+      type: object
+      required: [unit_id, site, unit_code, type_code, status, version]
+      properties:
+        unit_id: { type: string, description: A canonical lower-case version 7 UUID, minted here. }
+        site: { type: string }
+        unit_code: { $ref: "#/components/schemas/UnitCode" }
+        type_code: { $ref: "#/components/schemas/TypeCode" }
+        status: { $ref: "#/components/schemas/UnitStatus" }
+        out_of_service:
+          description: Present exactly while the unit is out of service.
+          allOf:
+            - $ref: "#/components/schemas/OutOfService"
+        last_pass_at: { type: string, format: date-time, description: The last pre-use pass since the unit last left service; absent without one. }
+        inspection_valid_until: { type: string, format: date-time, description: The instant the last pass stops covering a sign-on; absent without a pass. }
+        version: { type: integer, format: int64, minimum: 1 }
+    EquipmentUnitPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/EquipmentUnit" }
+        nextCursor: { type: string, description: The cursor of the next page; absent on the last page. }
+    Problem:
+      type: object
+      description: An RFC 7807 problem document.
+      required: [type, title, status, detail, instance]
+      properties:
+        type: { type: string, format: uri, description: "`https://errors.equipment-management.warehouse-systems.dev/<slug>`" }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string, description: The request path. }
