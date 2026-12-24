@@ -9,3 +9,6 @@ coverage.html
 *.test
 *.prof
 **/testdata/rapid/
+
+# Local tool-run artifacts (Schemathesis contract runs)
+.schemathesis/
