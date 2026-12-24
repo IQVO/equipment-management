@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/claudioed/equipment-management/internal/domain/equipment"
+	"github.com/claudioed/equipment-management/internal/domain/shared"
 )
 
 // checkEnd validates ending the session at now for the reason. It reports whether the session has ended already,
@@ -21,13 +22,14 @@ func (s *Session) checkEnd(now time.Time, reason Reason) (bool, error) {
 	return false, nil
 }
 
-// end ends the session; the caller has checked it can.
-func (s *Session) end(now time.Time, reason Reason) {
+// end ends the session; the caller has checked it can. unitVersion is the version the unit has after the command, which
+// the caller changed before ending the session (zero when the command touched no unit).
+func (s *Session) end(now time.Time, reason Reason, unitVersion shared.Version) {
 	s.status, s.endedAt, s.endedReason = StatusEnded, now, reason
 	s.version = s.version.Next()
 	s.events = append(s.events, SignedOff{
 		SessionID: s.id, UnitID: s.unitID, Site: s.site, UnitCode: s.unitCode, TypeCode: s.typeCode, AssociateID: s.associate, StationID: s.station,
-		EndedAt: now, Reason: reason, UnitStatus: reason.UnitStatusAfter(), Version: s.version,
+		EndedAt: now, Reason: reason, UnitStatus: reason.UnitStatusAfter(), Version: s.version, UnitVersion: unitVersion,
 	})
 }
 
@@ -49,7 +51,7 @@ func (s *Session) SignOff(now time.Time, reason Reason, u *equipment.Unit) (bool
 	if err := u.SignOff(now); err != nil {
 		return false, err
 	}
-	s.end(now, reason)
+	s.end(now, reason, u.Version())
 	return true, nil
 }
 
@@ -61,7 +63,7 @@ func (s *Session) End(now time.Time, reason Reason) (bool, error) {
 	if ended, err := s.checkEnd(now, reason); ended || err != nil {
 		return false, err
 	}
-	s.end(now, reason)
+	s.end(now, reason, 0)
 	return true, nil
 }
 
@@ -99,7 +101,7 @@ func endAndMove(now time.Time, u *equipment.Unit, active *Session, move func() e
 		return false, err
 	}
 	if live {
-		active.end(now, ReasonUnitOutOfService)
+		active.end(now, ReasonUnitOutOfService, u.Version())
 	}
 	return live, nil
 }
