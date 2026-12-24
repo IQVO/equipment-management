@@ -15,7 +15,7 @@ import (
 const RollbackTimeout = 5 * time.Second
 
 // UnitOfWork is the pgx-backed ports.UnitOfWork. Do begins one transaction and carries it in the ctx handed to fn
-// (see package pgtx). It commits when
+// (see package pgtx), together with the record of the row locks the unit takes (see lockorder.go). It commits when
 // fn returns nil, and rolls back when fn returns an error or panics (the panic then goes on to the caller). When ctx
 // already carries a transaction, Do joins it: the outermost Do owns the commit and the rollback.
 type UnitOfWork struct {
@@ -44,7 +44,7 @@ func (u *UnitOfWork) Do(ctx context.Context, fn func(ctx context.Context) error)
 		defer cancel()
 		_ = tx.Rollback(rollbackCtx)
 	}()
-	if err := fn(pgtx.With(ctx, tx)); err != nil {
+	if err := fn(withLockLog(pgtx.With(ctx, tx))); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
