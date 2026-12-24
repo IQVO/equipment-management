@@ -102,54 +102,58 @@ func TestMigrationsGoUpDownUp(t *testing.T) {
 	}
 }
 
+// stepCase is one migration stepped down and up on its own: the tables its down removes and the ones of the earlier
+// migrations that must stay.
+type stepCase struct {
+	name    string
+	version uint
+	gone    []string
+	kept    []string
+}
+
+func (c stepCase) run(t *testing.T) {
+	dsn := pgtest.EmptyURL(t)
+	if err := postgres.RunMigrations(dsn); err != nil {
+		t.Fatal(err)
+	}
+	m, err := postgres.Migrator(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = m.Close() }()
+	if err := m.Migrate(c.version); err != nil && !errors.Is(err, migrate.ErrNoChange) {
+		t.Fatalf("to %d: %v", c.version, err)
+	}
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("one step down: %v", err)
+	}
+	conn, ctx := connect(t, dsn)
+	requireTables(ctx, t, conn, c.gone, false, "survived the down migration of "+c.name)
+	requireTables(ctx, t, conn, c.kept, true, "was dropped by the down migration of "+c.name)
+	if err := m.Steps(1); err != nil {
+		t.Fatalf("one step up: %v", err)
+	}
+	requireTables(ctx, t, conn, c.gone, true, "is missing after the up migration of "+c.name)
+}
+
+// requireTables fails with what when a table of the list does not exist (want true) or does (want false).
+func requireTables(ctx context.Context, t *testing.T, conn *pgx.Conn, tables []string, want bool, what string) {
+	t.Helper()
+	for _, table := range tables {
+		if tableExists(ctx, t, conn, table) != want {
+			t.Fatalf("%s %s", table, what)
+		}
+	}
+}
+
 // Each migration steps down and up on its own and leaves the ones before it alone.
 func TestEachMigrationStepsDownAndUpAlone(t *testing.T) {
-	for _, c := range []struct {
-		name    string
-		version uint
-		gone    []string // tables its down removes
-		kept    []string // tables of the earlier migrations
-	}{
+	for _, c := range []stepCase{
 		{"0003", 3, []string{"site_policies", "equipment_sessions", "licence_standings", "licence_feed_state", "processed_events"}, []string{"equipment_types", "equipment_units", "checklist_templates", "inspections"}},
 		{"0002", 2, []string{"checklist_templates", "inspections"}, []string{"equipment_types", "equipment_units"}},
 		{"0001", 1, []string{"equipment_types", "equipment_units"}, nil},
 	} {
-		t.Run(c.name, func(t *testing.T) {
-			dsn := pgtest.EmptyURL(t)
-			if err := postgres.RunMigrations(dsn); err != nil {
-				t.Fatal(err)
-			}
-			m, err := postgres.Migrator(dsn)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() { _, _ = m.Close() }()
-			if err := m.Migrate(c.version); err != nil && !errors.Is(err, migrate.ErrNoChange) {
-				t.Fatalf("to %d: %v", c.version, err)
-			}
-			if err := m.Steps(-1); err != nil {
-				t.Fatalf("one step down: %v", err)
-			}
-			conn, ctx := connect(t, dsn)
-			for _, table := range c.gone {
-				if tableExists(ctx, t, conn, table) {
-					t.Fatalf("%s survived the down migration of %s", table, c.name)
-				}
-			}
-			for _, table := range c.kept {
-				if !tableExists(ctx, t, conn, table) {
-					t.Fatalf("%s was dropped by the down migration of %s", table, c.name)
-				}
-			}
-			if err := m.Steps(1); err != nil {
-				t.Fatalf("one step up: %v", err)
-			}
-			for _, table := range c.gone {
-				if !tableExists(ctx, t, conn, table) {
-					t.Fatalf("%s missing after the up migration of %s", table, c.name)
-				}
-			}
-		})
+		t.Run(c.name, c.run)
 	}
 }
 
@@ -187,34 +191,37 @@ func TestMigration0002AddsAndRemovesTheLastPassColumn(t *testing.T) {
 	}
 }
 
-// The schema carries the backstops the design relies on: the natural key, the two partial unique indexes of the
-// sessions with their predicate, the sweep index, byte-order collation on the keys and timestamptz instants.
-func TestMigrationsCarryTheDesignedBackstops(t *testing.T) {
+// The schema carries the backstops the design relies on: the natural key, and the two partial unique indexes of the
+// sessions and the sweep index with their predicate.
+func TestMigrationsCarryTheDesignedIndexes(t *testing.T) {
 	conn, ctx := connect(t, pgtest.URL(t))
 	var def string
 	if err := conn.QueryRow(ctx, `SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'equipment_units_natural_key'`).Scan(&def); err != nil || def != "UNIQUE (site, code)" {
 		t.Fatalf("natural key constraint = %q, %v", def, err)
 	}
-	for _, c := range []struct{ index, columns, predicate string }{
-		{"equipment_sessions_one_active_per_unit", "(unit_id)", "(status = 'ACTIVE'::text)"},
-		{"equipment_sessions_one_active_per_associate", "(associate_id)", "(status = 'ACTIVE'::text)"},
-		{"equipment_sessions_sweep", "(site, started_at, id)", "(status = 'ACTIVE'::text)"},
+	for _, c := range []struct {
+		index, columns, predicate string
+		unique                    bool
+	}{
+		{"equipment_sessions_one_active_per_unit", "(unit_id)", "(status = 'ACTIVE'::text)", true},
+		{"equipment_sessions_one_active_per_associate", "(associate_id)", "(status = 'ACTIVE'::text)", true},
+		{"equipment_sessions_sweep", "(site, started_at, id)", "(status = 'ACTIVE'::text)", false},
 	} {
 		var indexdef string
 		var pred *string
-		if err := conn.QueryRow(ctx, `SELECT i.indexdef, pg_get_expr(x.indpred, x.indrelid) FROM pg_indexes i JOIN pg_class c ON c.relname = i.indexname JOIN pg_index x ON x.indexrelid = c.oid WHERE i.indexname = $1`, c.index).Scan(&indexdef, &pred); err != nil {
+		var unique bool
+		if err := conn.QueryRow(ctx, `SELECT i.indexdef, pg_get_expr(x.indpred, x.indrelid), x.indisunique FROM pg_indexes i JOIN pg_class c ON c.relname = i.indexname JOIN pg_index x ON x.indexrelid = c.oid WHERE i.indexname = $1`, c.index).Scan(&indexdef, &pred, &unique); err != nil {
 			t.Fatalf("index %s: %v", c.index, err)
 		}
-		if !strings.Contains(indexdef, c.columns) || pred == nil || *pred != c.predicate {
-			t.Fatalf("index %s = %q with predicate %v; want columns %s where %s", c.index, indexdef, pred, c.columns, c.predicate)
+		if !strings.Contains(indexdef, c.columns) || pred == nil || *pred != c.predicate || unique != c.unique {
+			t.Fatalf("index %s = %q (unique %v) with predicate %v; want columns %s where %s (unique %v)", c.index, indexdef, unique, pred, c.columns, c.predicate, c.unique)
 		}
 	}
-	for _, index := range []string{"equipment_sessions_one_active_per_unit", "equipment_sessions_one_active_per_associate"} {
-		var unique bool
-		if err := conn.QueryRow(ctx, `SELECT x.indisunique FROM pg_index x JOIN pg_class c ON c.oid = x.indexrelid WHERE c.relname = $1`, index).Scan(&unique); err != nil || !unique {
-			t.Fatalf("index %s is not unique: %v", index, err)
-		}
-	}
+}
+
+// Every key, code and id has byte-order collation, so the listings sort as the twin sorts Go strings.
+func TestMigrationsGiveEveryKeyByteOrderCollation(t *testing.T) {
+	conn, ctx := connect(t, pgtest.URL(t))
 	for _, c := range []struct{ table, column string }{
 		{"equipment_types", "code"}, {"equipment_units", "id"}, {"equipment_units", "site"}, {"equipment_units", "code"}, {"equipment_units", "type_code"},
 		{"inspections", "id"}, {"equipment_sessions", "id"}, {"equipment_sessions", "unit_id"}, {"equipment_sessions", "associate_id"},
@@ -225,6 +232,11 @@ func TestMigrationsCarryTheDesignedBackstops(t *testing.T) {
 			t.Fatalf("%s.%s collation = %v, %v; want C", c.table, c.column, got, err)
 		}
 	}
+}
+
+// Every instant is a timestamptz: the instant is kept and the zone of the session is not part of it.
+func TestMigrationsStoreEveryInstantAsATimestamptz(t *testing.T) {
+	conn, ctx := connect(t, pgtest.URL(t))
 	for _, c := range []struct{ table, column string }{
 		{"equipment_units", "out_of_service_since"}, {"equipment_units", "last_pass_at"}, {"inspections", "recorded_at"},
 		{"checklist_templates", "published_at"}, {"equipment_sessions", "started_at"}, {"equipment_sessions", "ended_at"},
