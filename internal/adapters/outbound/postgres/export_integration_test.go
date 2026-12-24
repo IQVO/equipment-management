@@ -14,4 +14,5 @@ const (
 	ListInspectionsAfterSQL     = listInspectionsAfter
 	ListUnitsSQL                = listUnits
 	AnyUnitOfTypeSQL            = anyUnitOfType
+	ListLatestTemplatesSQL      = listLatestTemplates
 )

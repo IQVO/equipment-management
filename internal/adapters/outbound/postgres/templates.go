@@ -26,6 +26,9 @@ const (
 
 	insertTemplate = `INSERT INTO checklist_templates (` + templateColumns + `) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`
 	templateByKey  = `SELECT ` + templateColumns + ` FROM checklist_templates WHERE template_id = $1 AND version = $2`
+	// ListLatest: the latest version of each id, by id, from the primary key's order with no sort.
+	listLatestTemplates = `SELECT DISTINCT ON (template_id) ` + templateColumns + ` FROM checklist_templates WHERE template_id > $1
+		ORDER BY template_id, version DESC LIMIT $2`
 	latestTemplate = `SELECT ` + templateColumns + ` FROM checklist_templates WHERE template_id = $1 ORDER BY version DESC LIMIT 1`
 )
 
@@ -107,4 +110,28 @@ func (r *TemplateRepo) Get(ctx context.Context, id shared.TemplateID, version in
 // Latest implements ports.TemplateRepo.
 func (r *TemplateRepo) Latest(ctx context.Context, id shared.TemplateID) (*inspection.Template, error) {
 	return r.one(ctx, "template "+id.String(), latestTemplate, id.String())
+}
+
+// ListLatest implements ports.TemplateRepo.
+func (r *TemplateRepo) ListLatest(ctx context.Context, f repository.TemplateFilter) ([]*inspection.Template, error) {
+	if f.Limit < 1 {
+		return nil, repository.ErrInvalidFilter
+	}
+	rows, err := queryFor(ctx, r.pool).Query(ctx, listLatestTemplates, f.After.String(), f.Limit)
+	if err != nil {
+		return nil, fmt.Errorf("list templates: %w", err)
+	}
+	snaps, err := collect(rows, scanTemplate)
+	if err != nil {
+		return nil, fmt.Errorf("list templates: %w", err)
+	}
+	out := make([]*inspection.Template, 0, len(snaps))
+	for _, s := range snaps {
+		t, err := inspection.RestoreTemplate(s)
+		if err != nil {
+			return nil, fmt.Errorf("template %s version %d: %w", s.ID, s.Version, err)
+		}
+		out = append(out, t)
+	}
+	return out, nil
 }

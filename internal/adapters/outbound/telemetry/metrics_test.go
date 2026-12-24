@@ -88,3 +88,30 @@ func TestSetupDoesNotNeedACollector(t *testing.T) {
 	defer cancel()
 	_ = stop(ctx) // the flush to a missing Collector may report it; what matters is that it returns
 }
+
+func TestTheSweepCountersAddWhatEachPassDidAndTheGaugeHoldsTheLastCount(t *testing.T) {
+	m, err := telemetry.NewMetrics()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := scrape(t, m)
+	for _, want := range []string{
+		"equipment_management_session_sweep_ended_total 0\n", "equipment_management_session_sweep_failed_total 0\n", "equipment_management_sessions_active 0\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("%q is not exposed at zero:\n%.600s", want, got)
+		}
+	}
+	m.SessionsSwept(3, 0)
+	m.SessionsSwept(2, 1)
+	m.ActiveSessions(9)
+	m.ActiveSessions(4)
+	got = scrape(t, m)
+	for _, want := range []string{
+		"equipment_management_session_sweep_ended_total 5\n", "equipment_management_session_sweep_failed_total 1\n", "equipment_management_sessions_active 4\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("%q is missing:\n%s", want, got)
+		}
+	}
+}

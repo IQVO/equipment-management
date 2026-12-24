@@ -5,7 +5,9 @@ import (
 	"errors"
 	"time"
 
+	"github.com/claudioed/equipment-management/internal/application/paging"
 	"github.com/claudioed/equipment-management/internal/application/ports"
+	"github.com/claudioed/equipment-management/internal/application/repository"
 	"github.com/claudioed/equipment-management/internal/application/views"
 	"github.com/claudioed/equipment-management/internal/domain/inspection"
 	"github.com/claudioed/equipment-management/internal/domain/shared"
@@ -88,4 +90,33 @@ func (s *Service) GetLatestTemplate(ctx context.Context, id string) (views.Templ
 		return views.TemplateView{}, notFound(err, "checklist "+tid.String())
 	}
 	return toTemplateView(t), nil
+}
+
+// ListTemplates returns a page of the checklists ordered by template id, one summary of the latest published version
+// of each.
+func (s *Service) ListTemplates(ctx context.Context, q ListTemplatesQuery) (views.Page[views.TemplateSummaryView], error) {
+	none := views.Page[views.TemplateSummaryView]{}
+	limit, fetch, err := pageSize(q.Limit)
+	if err != nil {
+		return none, err
+	}
+	after, err := templateCursor(q.Cursor)
+	if err != nil {
+		return none, err
+	}
+	rows, err := s.d.Templates.ListLatest(ctx, repository.TemplateFilter{Limit: fetch, After: after})
+	if err != nil {
+		return none, err
+	}
+	page, more := paging.Trim(rows, limit)
+	out := views.Page[views.TemplateSummaryView]{Items: make([]views.TemplateSummaryView, 0, len(page))}
+	for _, t := range page {
+		out.Items = append(out.Items, views.TemplateSummaryView{
+			ID: t.ID().String(), LatestVersion: t.Version(), Title: t.Title(), ItemCount: len(t.Items()), PublishedAt: t.PublishedAt(),
+		})
+	}
+	if more {
+		out.NextCursor = paging.Encode(page[len(page)-1].ID().String())
+	}
+	return out, nil
 }

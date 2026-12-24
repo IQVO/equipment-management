@@ -20,6 +20,7 @@ func RunSessionListContract(t *testing.T, f Factory) {
 		"sessions-list-newest-first": sessionListOrder, "sessions-list-pages-without-gaps": sessionListPaging, "sessions-list-filters": sessionListFilters,
 		"sessions-list-invalid-filters": sessionListInvalid, "sessions-list-active-oldest-first": sessionListActive,
 		"sessions-list-active-invalid-filters": sessionListActiveInvalid, "sessions-active-sites": sessionActiveSites,
+		"sessions-count-active": sessionCountActive,
 	} {
 		t.Run(name, func(t *testing.T) { fn(t, f(t)) })
 	}
@@ -194,5 +195,21 @@ func sessionActiveSites(t *testing.T, e Env) {
 	got, err := e.Sessions.ActiveSites(ctx)
 	if want := []shared.SiteCode{"WH1", "WH10", "WH2"}; err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("ActiveSites = %v, %v; want %v", got, err, want)
+	}
+}
+
+// CountActive counts the ACTIVE sessions of every site: an ended session is not counted, and an empty store has none.
+func sessionCountActive(t *testing.T, e Env) {
+	ctx := context.Background()
+	if got, err := e.Sessions.CountActive(ctx); err != nil || got != 0 {
+		t.Fatalf("CountActive of an empty store = %d, %v", got, err)
+	}
+	must(t, e.Sessions.Save(ctx, signedOnAt(t, "WH2", 1, 1, "A-1", created), 0))
+	must(t, e.Sessions.Save(ctx, signedOnAt(t, "WH1", 2, 2, "A-2", created), 0))
+	done := signedOnAt(t, "WH3", 3, 3, "A-3", created)
+	ended(t, done, created.Add(time.Hour), session.ReasonOperator)
+	must(t, e.Sessions.Save(ctx, done, 0))
+	if got, err := e.Sessions.CountActive(ctx); err != nil || got != 2 {
+		t.Fatalf("CountActive = %d, %v; want 2 (the ended session is not counted)", got, err)
 	}
 }

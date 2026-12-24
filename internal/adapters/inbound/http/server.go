@@ -22,7 +22,7 @@ const DefaultServiceName = "equipment-management"
 
 // Server holds the use cases and the ports the handlers and middleware call.
 type Server struct {
-	// Service runs every command and query of the types and units.
+	// Service runs every command and query of the types, units, checklists, inspections, sessions and site policy.
 	Service *usecases.Service
 
 	// Idempotency and UoW back the Idempotency-Key middleware of every POST and PUT. Both must be set: a router without
@@ -62,6 +62,14 @@ const (
 	typePath  = typesPath + "/{code}"
 	unitsPath = "/sites/{site}/equipment-units"
 	unitPath  = unitsPath + "/{code}"
+
+	templatesPath       = "/equipment-checklist-templates"
+	templateByIDPath    = templatesPath + "/{template_id}"
+	templateVersionPath = templateByIDPath + "/versions/{version}"
+	inspectionsPath     = "/equipment-inspections"
+	sessionsPath        = "/equipment-sessions"
+	siteSessionsPath    = "/sites/{site}/equipment-sessions"
+	policyPath          = "/sites/{site}/equipment-policy"
 )
 
 // routes is every operation of the API, in the order of the spec. Every POST and PUT is keyed.
@@ -78,6 +86,19 @@ var routes = []route{
 	{"reportDefect", http.MethodPost, unitPath + "/defect-reports", func(s *Server) http.HandlerFunc { return s.handleReportDefect }, true, false},
 	{"startCharging", http.MethodPost, unitPath + "/charging-starts", func(s *Server) http.HandlerFunc { return s.handleStartCharging }, true, false},
 	{"endCharging", http.MethodPost, unitPath + "/charging-ends", func(s *Server) http.HandlerFunc { return s.handleEndCharging }, true, false},
+	{"publishTemplate", http.MethodPut, templateVersionPath, func(s *Server) http.HandlerFunc { return s.handlePublishTemplate }, true, true},
+	{"listTemplates", http.MethodGet, templatesPath, func(s *Server) http.HandlerFunc { return s.handleListTemplates }, false, false},
+	{"getLatestTemplate", http.MethodGet, templateByIDPath, func(s *Server) http.HandlerFunc { return s.handleGetLatestTemplate }, false, false},
+	{"getTemplateVersion", http.MethodGet, templateVersionPath, func(s *Server) http.HandlerFunc { return s.handleGetTemplateVersion }, false, false},
+	{"submitInspection", http.MethodPost, unitPath + "/inspections", func(s *Server) http.HandlerFunc { return s.handleSubmitInspection }, true, true},
+	{"listInspections", http.MethodGet, unitPath + "/inspections", func(s *Server) http.HandlerFunc { return s.handleListInspections }, false, false},
+	{"getInspection", http.MethodGet, inspectionsPath + "/{id}", func(s *Server) http.HandlerFunc { return s.handleGetInspection }, false, false},
+	{"signOn", http.MethodPost, unitPath + "/sessions", func(s *Server) http.HandlerFunc { return s.handleSignOn }, true, true},
+	{"signOff", http.MethodPost, sessionsPath + "/{id}/sign-offs", func(s *Server) http.HandlerFunc { return s.handleSignOff }, true, true},
+	{"getSession", http.MethodGet, sessionsPath + "/{id}", func(s *Server) http.HandlerFunc { return s.handleGetSession }, false, false},
+	{"listSessions", http.MethodGet, siteSessionsPath, func(s *Server) http.HandlerFunc { return s.handleListSessions }, false, false},
+	{"getSitePolicy", http.MethodGet, policyPath, func(s *Server) http.HandlerFunc { return s.handleGetPolicy }, false, false},
+	{"changeSitePolicy", http.MethodPut, policyPath, func(s *Server) http.HandlerFunc { return s.handleChangePolicy }, true, true},
 }
 
 // NewRouter builds the chi router for every route of apis/openapi.yaml.

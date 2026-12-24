@@ -3,8 +3,12 @@ package main
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/claudioed/equipment-management/internal/application/housekeeping"
+	"github.com/claudioed/equipment-management/internal/application/views"
 )
 
 func TestTheHTTPServerHasItsLimits(t *testing.T) {
@@ -57,5 +61,46 @@ func TestBackgroundStopsRunInOrderBeforeThePoolCloses(t *testing.T) {
 func TestTheUnpublishedSinkAcceptsEveryEvent(t *testing.T) {
 	if err := (unpublishedEvents{}).Append(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// sweepCounter is the use cases the sweeper calls, counting its passes.
+type sweepCounter struct{ passes atomic.Int64 }
+
+func (c *sweepCounter) SweepSessions(context.Context, int) (views.SweepView, error) {
+	c.passes.Add(1)
+	return views.SweepView{}, nil
+}
+
+func (*sweepCounter) CountActiveSessions(context.Context) (int, error) { return 0, nil }
+
+// The sweep loop passes at once, goes on every interval after the shutdown context ended, and stops when its stop func
+// is called, not before.
+func TestStartSweeperPassesAtOnceAndOutlivesTheShutdownContext(t *testing.T) {
+	svc := &sweepCounter{}
+	ctx, cancel := context.WithCancel(context.Background())
+	stop := startSweeper(ctx, housekeeping.NewSessionSweeper(svc, nil), 5*time.Millisecond)
+	deadline := time.After(5 * time.Second)
+	for svc.passes.Load() < 1 {
+		select {
+		case <-deadline:
+			t.Fatal("no pass at once")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	cancel() // the shutdown context: the loop goes on until it is stopped
+	before := svc.passes.Load()
+	for svc.passes.Load() < before+2 {
+		select {
+		case <-deadline:
+			t.Fatal("the loop stopped with the shutdown context")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	stop()
+	after := svc.passes.Load()
+	time.Sleep(30 * time.Millisecond)
+	if svc.passes.Load() != after {
+		t.Fatal("the loop passed again after its stop returned")
 	}
 }

@@ -36,6 +36,13 @@ type TypeFilter struct {
 	After shared.TypeCode
 }
 
+// TemplateFilter pages the checklist templates: the latest version of each template id, ordered by id bytewise
+// ascending and strictly after After. Limit must be positive.
+type TemplateFilter struct {
+	Limit int
+	After shared.TemplateID
+}
+
 // UnitFilter narrows a listing of the units of one site, which must be set. A zero field narrows nothing, except
 // Limit, which must be positive. The listing is ordered by unit code bytewise ascending and starts strictly after
 // After.

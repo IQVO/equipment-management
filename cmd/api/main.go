@@ -9,6 +9,7 @@
 //	HTTP_ADDR                    listen address (default :8080)
 //	SHUTDOWN_DRAIN_DELAY         wait after /readyz flips to 503 before closing (default 5s, 0s to 5m)
 //	IDEMPOTENCY_PURGE_INTERVAL   how often expired Idempotency-Key answers are purged (default 1h, up to 24h)
+//	SESSION_SWEEP_INTERVAL       how often sessions past the cap of their site are ended (default 1m, from 10s to 1h)
 //	LOG_LEVEL                    debug|info|warn|error (default info)
 //	OTEL_SERVICE_NAME            service.name of spans and metrics (default equipment-management)
 //	OTEL_EXPORTER_OTLP_ENDPOINT  Collector OTLP/gRPC endpoint, host:port or URL (default localhost:4317)
@@ -17,8 +18,8 @@
 //
 // A missing mandatory variable is a boot error naming it, raised before the listener binds. The embedded migrations run
 // at boot. GET /readyz is 200 only while Postgres answers a ping (verdict cached 3s); on SIGTERM it flips to 503 first,
-// the process waits the drain delay, drains HTTP, stops the purge loop after its pass in flight and closes the pool
-// last.
+// the process waits the drain delay, drains HTTP, stops the purge and sweep loops after their pass in flight and closes
+// the pool last.
 package main
 
 import (

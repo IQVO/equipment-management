@@ -16,7 +16,7 @@ func TestLoadConfigDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.httpAddr != ":8080" || cfg.migrationsURL != "postgres://db" || cfg.drainDelay != 5*time.Second || cfg.purgeInterval != time.Hour || cfg.serviceName != "equipment-management" {
+	if cfg.httpAddr != ":8080" || cfg.migrationsURL != "postgres://db" || cfg.drainDelay != 5*time.Second || cfg.purgeInterval != time.Hour || cfg.sweepInterval != time.Minute || cfg.serviceName != "equipment-management" {
 		t.Fatalf("defaults = %+v", cfg)
 	}
 }
@@ -24,12 +24,12 @@ func TestLoadConfigDefaults(t *testing.T) {
 func TestLoadConfigReadsEveryVariable(t *testing.T) {
 	cfg, err := loadConfig(env(map[string]string{
 		"DATABASE_URL": "postgres://db", "MIGRATIONS_DATABASE_URL": "postgres://direct", "HTTP_ADDR": ":9090", "SHUTDOWN_DRAIN_DELAY": "0s",
-		"IDEMPOTENCY_PURGE_INTERVAL": "90s", "LOG_LEVEL": "debug", "OTEL_SERVICE_NAME": "em", "OTEL_EXPORTER_OTLP_ENDPOINT": "collector:4317", "SERVICE_VERSION": "1.2.3",
+		"IDEMPOTENCY_PURGE_INTERVAL": "90s", "SESSION_SWEEP_INTERVAL": "30s", "LOG_LEVEL": "debug", "OTEL_SERVICE_NAME": "em", "OTEL_EXPORTER_OTLP_ENDPOINT": "collector:4317", "SERVICE_VERSION": "1.2.3",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.httpAddr != ":9090" || cfg.migrationsURL != "postgres://direct" || cfg.drainDelay != 0 || cfg.purgeInterval != 90*time.Second || cfg.logLevel != "debug" ||
+	if cfg.httpAddr != ":9090" || cfg.migrationsURL != "postgres://direct" || cfg.drainDelay != 0 || cfg.purgeInterval != 90*time.Second || cfg.sweepInterval != 30*time.Second || cfg.logLevel != "debug" ||
 		cfg.serviceName != "em" || cfg.otlpEndpoint != "collector:4317" || cfg.serviceVersion != "1.2.3" {
 		t.Fatalf("config = %+v", cfg)
 	}
@@ -37,8 +37,8 @@ func TestLoadConfigReadsEveryVariable(t *testing.T) {
 
 // A boot error names every variable that is wrong at once, before the listener binds.
 func TestLoadConfigNamesEveryProblemAtOnce(t *testing.T) {
-	_, err := loadConfig(env(map[string]string{"SHUTDOWN_DRAIN_DELAY": "soon", "IDEMPOTENCY_PURGE_INTERVAL": "never"}))
-	for _, name := range []string{"DATABASE_URL", "SHUTDOWN_DRAIN_DELAY", "IDEMPOTENCY_PURGE_INTERVAL"} {
+	_, err := loadConfig(env(map[string]string{"SHUTDOWN_DRAIN_DELAY": "soon", "IDEMPOTENCY_PURGE_INTERVAL": "never", "SESSION_SWEEP_INTERVAL": "often"}))
+	for _, name := range []string{"DATABASE_URL", "SHUTDOWN_DRAIN_DELAY", "IDEMPOTENCY_PURGE_INTERVAL", "SESSION_SWEEP_INTERVAL"} {
 		if err == nil || !strings.Contains(err.Error(), name) {
 			t.Fatalf("error = %v, want %s named", err, name)
 		}
@@ -64,6 +64,19 @@ func TestPurgeIntervalBounds(t *testing.T) {
 	}
 }
 
+// The sweep interval is from 10 seconds to an hour, one minute by default: below it the sweep would load the database for
+// nothing, above it a forgotten session would hold its unit for a long time past the cap.
+func TestSweepIntervalBounds(t *testing.T) {
+	for raw, ok := range map[string]bool{"": true, "10s": true, "1m": true, "1h": true, "9s": false, "9.999s": false, "1h1s": false, "0s": false, "-1m": false, "60": false, "x": false} {
+		if d, err := parseSweepInterval(raw); (err == nil) != ok {
+			t.Errorf("parseSweepInterval(%q) = %v, %v; ok want %v", raw, d, err, ok)
+		}
+	}
+	if d, _ := parseSweepInterval(""); d != time.Minute {
+		t.Errorf("default sweep interval = %v, want 1m", d)
+	}
+}
+
 func TestNewLoggerLevels(t *testing.T) {
 	ctx := context.Background()
 	if !newLogger("debug").Enabled(ctx, -4) || newLogger("error").Enabled(ctx, 0) || !newLogger("").Enabled(ctx, 0) || newLogger("warning").Enabled(ctx, 0) {
@@ -78,6 +91,10 @@ func TestPropIntervalsAreAcceptedExactlyInsideTheirBounds(t *testing.T) {
 		got, err := parsePurgeInterval(d.String())
 		if inside := d > 0 && d <= maxPurgeInterval; (err == nil) != inside || (inside && got != d) {
 			t.Fatalf("parsePurgeInterval(%q) = %v, %v", d, got, err)
+		}
+		got, err = parseSweepInterval(d.String())
+		if inside := d >= minSweepInterval && d <= maxSweepInterval; (err == nil) != inside || (inside && got != d) {
+			t.Fatalf("parseSweepInterval(%q) = %v, %v", d, got, err)
 		}
 		got, err = parseDrainDelay(d.String())
 		if inside := d >= 0 && d <= maxDrainDelay; (err == nil) != inside || (inside && got != d) {

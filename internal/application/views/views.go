@@ -69,6 +69,15 @@ type TemplateView struct {
 	PublishedAt time.Time
 }
 
+// TemplateSummaryView is a checklist in a list: its latest published version without the items.
+type TemplateSummaryView struct {
+	ID            string
+	LatestVersion int
+	Title         string
+	ItemCount     int
+	PublishedAt   time.Time
+}
+
 // PublishedView is the outcome of publishing a template version: Created is true for a new version and false for a
 // repeat of the same content.
 type PublishedView struct {

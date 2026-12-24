@@ -1,5 +1,6 @@
 // Package housekeeping holds the background maintenance the service runs on its own: the bounded
-// purge of expired Idempotency-Key answers. The outbox purge joins it with the events change.
+// purge of expired Idempotency-Key answers and the sweep that ends the sessions past their cap. The
+// outbox purge joins it with the events change.
 package housekeeping
 
 import (

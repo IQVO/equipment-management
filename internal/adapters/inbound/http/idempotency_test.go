@@ -188,7 +188,8 @@ func TestARouterWithoutTheServiceRefusesToBuild(t *testing.T) {
 }
 
 func TestEveryCommandRouteIsWrappedByTheKeyMiddleware(t *testing.T) {
-	want := []string{"defineType", "redefineType", "registerUnit", "takeUnitOutOfService", "returnUnitToService", "reportDefect", "startCharging", "endCharging"}
+	want := []string{"defineType", "redefineType", "registerUnit", "takeUnitOutOfService", "returnUnitToService", "reportDefect", "startCharging", "endCharging",
+		"publishTemplate", "submitInspection", "signOn", "signOff", "changeSitePolicy"}
 	got := inboundhttp.KeyedOperations()
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("keyed operations = %v, want %v", got, want)
@@ -230,6 +231,14 @@ var retryableSlugs = map[string]bool{
 	"not-found": true, "type-not-found": true,
 	// the state moved under the caller, or moves again
 	"concurrent-update": true, "no-change": true, "already-out-of-service": true, "not-out-of-service": true, "illegal-transition": true,
+	// the previous checklist version may be published next
+	"template-version-gap": true,
+	// the unit's status, its type and the version the type pins all move; nothing commits on these refusals
+	"inspection-not-required": true, "unit-out-of-service": true, "unit-in-use": true, "unit-not-available": true, "template-version-stale": true,
+	// a sign-on's refusals depend on a pass, a licence copy or another session that can change
+	"inspection-required": true, "associate-already-signed-on": true, "licence-missing": true, "licence-expired": true, "licence-not-yet-valid": true,
+	// the licence feed may start
+	"licence-feed-not-live": true,
 }
 
 func TestOnlyTheRefusalsALaterRequestCanChangeAreRetryable(t *testing.T) {

@@ -73,6 +73,8 @@ for one key are not a case the producer can send.
 | `TestPropFreshIsMonotoneInNowAndInHours`, `TestPropFreshAgreesWithValidUntil` | `internal/domain/inspection` | fresh at a later instant implies fresh at an earlier one; a longer window never turns fresh into stale; `Fresh` is `now < ValidUntil` |
 
 | `TestPropEncodeDecodeRoundTrips`, `TestPropTrimAgainstSlicing` | `internal/application/paging` | any parts a cursor can carry come back unchanged, and a token of n parts is refused as a token of another count; a page is cut to the limit and says whether there was more |
+| `TestPropValidIdempotencyKeyIsOneToHundredTwentyEightPrintableBytes`, `TestPropQueryLimitHandsOnIntegersAndRefusesTheRest`, `TestPropUnknownParamIsTheSmallestNameOutsideTheAllowedSet`, `TestPropPathParamDecodesEverySpellingOfAnEscapeToOneValue` | `internal/adapters/inbound/http` | the key, limit, query-name and path-escape parsers accept exactly what the rule says, whatever the spelling of an escape |
+| `TestPropTemplateVersionIsTheCanonicalDecimalFromOneToTheInt4Maximum`, `TestPropAssociateFilterIsTheCanonicalIdOrARefusal` | `internal/adapters/inbound/http` | a checklist version in a path is exactly the canonical decimal from 1 to 2147483647 (no sign, no leading zero, no space, no other base, nothing beyond int4); an associate filter is a valid id in its canonical spelling or a refusal |
 
 ## Not covered, and why
 

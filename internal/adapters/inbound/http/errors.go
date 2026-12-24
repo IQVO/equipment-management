@@ -11,6 +11,9 @@ import (
 	"github.com/claudioed/equipment-management/internal/application/repository"
 	"github.com/claudioed/equipment-management/internal/application/usecases"
 	"github.com/claudioed/equipment-management/internal/domain/equipment"
+	"github.com/claudioed/equipment-management/internal/domain/inspection"
+	"github.com/claudioed/equipment-management/internal/domain/policy"
+	"github.com/claudioed/equipment-management/internal/domain/session"
 	"github.com/claudioed/equipment-management/internal/domain/shared"
 )
 
@@ -87,9 +90,9 @@ type applicationEntry struct {
 	replay         replayClass
 }
 
-// applicationEntries are the problem types of the routes of types and units. The use cases answer more (the checklist,
-// inspection, session, policy and licence slugs): the routes that can answer them arrive with the next REST change,
-// which adds their entries here.
+// applicationEntries are the problem types of every route. The use cases answer two more that no route can: the licence
+// feed's refusal of an event (nothing over HTTP writes the licence copy) and the lookup of a unit's active session
+// (TestEveryApplicationSlugIsAnsweredOrDeferred names them).
 //
 // FINAL: the answer is a function of the request and state that only moves one way (a code is held for ever, a class
 // stays while a unit exists, a value is out of range). RETRYABLE: the answer depends on state a later request can change
@@ -113,6 +116,39 @@ var applicationEntries = []applicationEntry{
 	{equipment.ErrNotOutOfService, 409, "The unit is not out of service", replayRetryable},
 	{equipment.ErrIllegalTransition, 409, "The unit's status does not allow this command", replayRetryable},
 	{usecases.ErrInvalidQuery, 400, "Limit, cursor or filter is invalid", replayFinal},
+
+	// Checklists. A published version never changes, so a refusal that is a function of the request and of it is FINAL; a
+	// version missing its predecessor is RETRYABLE (the predecessor may be published next).
+	{inspection.ErrTemplateVersionImmutable, 409, "A published checklist version never changes", replayFinal},
+	{inspection.ErrTemplateVersionGap, 409, "The previous checklist version is not published", replayRetryable},
+	{inspection.ErrInvalidTemplate, 422, "The checklist is invalid", replayFinal},
+
+	// Inspections. The preconditions on the unit and the type depend on state that moves (RETRYABLE); the evaluation of
+	// the answers is a function of the request and the immutable checklist version (FINAL).
+	{usecases.ErrInspectionNotRequired, 409, "The unit's type requires no pre-use inspection", replayRetryable},
+	{usecases.ErrUnitOutOfService, 409, "The unit is out of service", replayRetryable},
+	{usecases.ErrUnitInUse, 409, "The unit is in use", replayRetryable},
+	{usecases.ErrUnitNotAvailable, 409, "The unit is not available", replayRetryable},
+	{usecases.ErrTemplateVersionStale, 409, "The checklist version is not the one the type pins", replayRetryable},
+	{inspection.ErrRequiredItemUnanswered, 422, "A required item is not answered", replayFinal},
+	{inspection.ErrUnknownItem, 422, "An answer names an item the checklist does not have", replayFinal},
+	{inspection.ErrNotApplicableNotAllowed, 422, "An item that does not allow it is answered not applicable", replayFinal},
+	{inspection.ErrInvalidAnswer, 422, "An answer is not OK, DEFECT or NOT_APPLICABLE", replayFinal},
+	{shared.ErrInvalidAssociateID, 422, "The associate id is invalid", replayFinal},
+	{inspection.ErrInvalidInspection, 422, "The inspection is invalid", replayFinal},
+
+	// Sessions. Every refusal of a sign-on depends on state that can change, and nothing commits on a refusal: RETRYABLE.
+	{session.ErrInspectionRequired, 409, "A fresh pre-use inspection is required", replayRetryable},
+	{session.ErrAssociateAlreadySignedOn, 409, "The associate is signed on to another unit", replayRetryable},
+	{session.ErrLicenceMissing, 409, "The associate holds no licence for this type", replayRetryable},
+	{session.ErrLicenceExpired, 409, "The associate's licence has expired", replayRetryable},
+	{session.ErrLicenceNotYetValid, 409, "The associate's licence is not valid yet", replayRetryable},
+	{shared.ErrInvalidStationID, 422, "The station id is invalid", replayFinal},
+	{usecases.ErrInvalidReasonCode, 422, "The sign-off reason is not one a person may name", replayFinal},
+
+	// The site policy.
+	{policy.ErrInvalidPolicy, 422, "The policy is invalid", replayFinal},
+	{policy.ErrLicenceFeedNotLive, 409, "The licence feed has not delivered yet", replayRetryable},
 }
 
 // applicationBySlug indexes the use cases' entries by their slug.

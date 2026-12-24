@@ -79,6 +79,9 @@ type TemplateRepo interface {
 	Get(ctx context.Context, id shared.TemplateID, version int) (*inspection.Template, error)
 	// Latest returns the highest published version of the template, or ErrNotFound.
 	Latest(ctx context.Context, id shared.TemplateID) (*inspection.Template, error)
+	// ListLatest returns at most f.Limit templates, the highest published version of each id, ordered by template
+	// id bytewise ascending and strictly after f.After. A non-positive limit is repository.ErrInvalidFilter.
+	ListLatest(ctx context.Context, f repository.TemplateFilter) ([]*inspection.Template, error)
 }
 
 // InspectionRepo stores pre-use inspections. It is append-only: an inspection is a record and there is no update.
@@ -130,6 +133,8 @@ type SessionRepo interface {
 	ListActive(ctx context.Context, f repository.ActiveFilter) ([]*session.Session, error)
 	// ActiveSites returns the sites that have at least one ACTIVE session, in ascending bytewise order.
 	ActiveSites(ctx context.Context) ([]shared.SiteCode, error)
+	// CountActive returns how many ACTIVE sessions exist, at every site.
+	CountActive(ctx context.Context) (int, error)
 }
 
 // LicenceRepo persists the local copy of the licences, one standing per (associate, qualification). The version of a

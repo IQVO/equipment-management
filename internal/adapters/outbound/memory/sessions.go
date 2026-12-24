@@ -183,6 +183,18 @@ func restoreAll(snaps []session.Snapshot, limit int) ([]*session.Session, error)
 	return out, nil
 }
 
+// CountActive returns how many sessions are ACTIVE.
+func (r sessions) CountActive(ctx context.Context) (n int, _ error) {
+	r.s.locked(ctx, func() {
+		for _, snap := range r.s.st.sessions {
+			if snap.Status == string(session.StatusActive) {
+				n++
+			}
+		}
+	})
+	return n, nil
+}
+
 // ActiveSites returns the sites with an ACTIVE session, once each, in bytewise order.
 func (r sessions) ActiveSites(ctx context.Context) ([]shared.SiteCode, error) {
 	seen := map[string]bool{}
