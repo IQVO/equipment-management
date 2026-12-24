@@ -371,3 +371,29 @@ func TestACommandThatTakesNoBodyRefusesOneOfAnyKind(t *testing.T) {
 		t.Fatalf("a refused command changed the unit: %s", a.body)
 	}
 }
+
+// The extra-property probe: a valid body with one member the schema does not name is refused the same way by every
+// route that takes a body (the schemas say `additionalProperties: false`, so the spec and the reader agree), and the
+// refusal changes nothing.
+func TestEveryBodyRouteRefusesAValidBodyWithOneExtraProperty(t *testing.T) {
+	f := newFixture(t)
+	f.defineJack()
+	f.jackUnit("PJ-01")
+	for name, c := range map[string]struct{ method, target, body string }{
+		"defineType":           {"POST", "/equipment-types", `{"code":"cart","name":"Cart","class":"MOBILE_AID","extra":1}`},
+		"redefineType":         {"PUT", "/equipment-types/pallet-jack", `{"name":"Jack","class":"MOBILE_AID","version":1,"extra":1}`},
+		"registerUnit":         {"POST", "/sites/WH1/equipment-units", `{"unit_code":"PJ-09","type_code":"pallet-jack","extra":1}`},
+		"takeUnitOutOfService": {"POST", "/sites/WH1/equipment-units/PJ-01/out-of-service-periods", `{"reason":"REPAIR","extra":1}`},
+	} {
+		a := f.withKey(c.method, c.target, c.body, "extra-"+name)
+		if a.status != 400 || a.slug(t) != "malformed-request-body" {
+			t.Errorf("%s with an extra property = %d %.120s, want 400 malformed-request-body", name, a.status, a.body)
+		}
+	}
+	if a := f.get("/sites/WH1/equipment-units/PJ-01"); a.json(t)["status"] != "AVAILABLE" {
+		t.Fatalf("a refused request changed the unit: %s", a.body)
+	}
+	if a := f.get("/equipment-types/cart"); a.status != 404 {
+		t.Fatalf("a refused definition created a type: %d", a.status)
+	}
+}

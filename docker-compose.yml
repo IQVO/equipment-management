@@ -1,0 +1,27 @@
+# Local dependencies for cmd/api: Postgres is the only runtime, there is no in-memory mode. `docker compose up -d --wait`
+# then, for example:
+#
+#   export DATABASE_URL='postgres://equipment:equipment@localhost:5432/equipment?sslmode=disable'
+#   go run ./cmd/api
+#
+# The broker the events change needs joins this file with that change.
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: equipment
+      POSTGRES_PASSWORD: equipment
+      POSTGRES_DB: equipment
+    ports:
+      - "5432:5432"
+    volumes:
+      - equipment_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U equipment"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  equipment_pg_data:

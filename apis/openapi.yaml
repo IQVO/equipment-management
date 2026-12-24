@@ -950,10 +950,30 @@ components:
         max_load_kg: { type: integer, minimum: 1, maximum: 100000 }
         max_lift_height_m: { type: number, minimum: 0.1, maximum: 30.0, description: Metres with one decimal; a value that is not a multiple of 0.1 is `422 invalid-limits`. }
         positions: { type: integer, minimum: 1, maximum: 64 }
-    TypeSpec:
+    DefineTypeRequest:
       type: object
-      description: What a person defines about a type.
-      required: [name, class]
+      description: The definition of a new type and the code that names it. A member the schema does not name is `400 malformed-request-body`.
+      additionalProperties: false
+      required: [code, name, class]
+      properties:
+        code: { $ref: "#/components/schemas/TypeCode" }
+        name: { type: string, minLength: 1, maxLength: 80, description: 1 to 80 characters without a control character; surrounding whitespace is trimmed. }
+        class: { $ref: "#/components/schemas/TypeClass" }
+        capabilities:
+          type: array
+          maxItems: 9
+          description: The grants besides `equip:<code>`, which the type always has. At most 8 distinct grants.
+          items: { $ref: "#/components/schemas/Capability" }
+        limits: { $ref: "#/components/schemas/Limits" }
+        licence_qualification: { type: string, minLength: 1, maxLength: 80, description: The qualification a driver holds, as workforce-scheduling names it. Opaque here. }
+        requires_pre_use_check: { type: boolean, default: false }
+        checklist_template_id: { type: string, minLength: 1, maxLength: 40, pattern: "^[a-z0-9][a-z0-9-]*$" }
+        checklist_template_version: { type: integer, minimum: 1 }
+    RedefineTypeRequest:
+      type: object
+      description: The whole definition again, and the version of the type the caller read. The code is the path's. A member the schema does not name is `400 malformed-request-body`.
+      additionalProperties: false
+      required: [name, class, version]
       properties:
         name: { type: string, minLength: 1, maxLength: 80, description: 1 to 80 characters without a control character; surrounding whitespace is trimmed. }
         class: { $ref: "#/components/schemas/TypeClass" }
@@ -967,22 +987,7 @@ components:
         requires_pre_use_check: { type: boolean, default: false }
         checklist_template_id: { type: string, minLength: 1, maxLength: 40, pattern: "^[a-z0-9][a-z0-9-]*$" }
         checklist_template_version: { type: integer, minimum: 1 }
-    DefineTypeRequest:
-      description: The definition of a new type and the code that names it.
-      allOf:
-        - $ref: "#/components/schemas/TypeSpec"
-        - type: object
-          required: [code]
-          properties:
-            code: { $ref: "#/components/schemas/TypeCode" }
-    RedefineTypeRequest:
-      description: The whole definition again, and the version of the type the caller read. The code is the path's.
-      allOf:
-        - $ref: "#/components/schemas/TypeSpec"
-        - type: object
-          required: [version]
-          properties:
-            version: { type: integer, format: int64, minimum: 0 }
+        version: { type: integer, format: int64, minimum: 0 }
     EquipmentType:
       type: object
       required: [code, name, class, capabilities, requires_pre_use_check, version]
@@ -1010,12 +1015,14 @@ components:
         nextCursor: { type: string, description: The cursor of the next page; absent on the last page. }
     RegisterUnitRequest:
       type: object
+      additionalProperties: false
       required: [unit_code, type_code]
       properties:
         unit_code: { $ref: "#/components/schemas/UnitCode" }
         type_code: { $ref: "#/components/schemas/TypeCode" }
     TakeOutOfServiceRequest:
       type: object
+      additionalProperties: false
       required: [reason]
       properties:
         reason:
