@@ -1,0 +1,21 @@
+# Non-secret configuration of cmd/api, mounted into the container with envFrom; the Deployment's checksum/config annotation
+# rolls the pod whenever any of it changes. Every key is a variable cmd/api reads (tests/render_test.sh). No DSN ever lands
+# here: DATABASE_URL and MIGRATIONS_DATABASE_URL live in a Secret (secret.yaml or database.existingSecret).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "equipment-management.fullname" . }}
+  labels:
+    {{- include "equipment-management.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+data:
+  HTTP_ADDR: {{ .Values.config.httpAddr | quote }}
+  LOG_LEVEL: {{ .Values.config.logLevel | quote }}
+  SHUTDOWN_DRAIN_DELAY: {{ include "equipment-management.drainDelay" . | quote }}
+  IDEMPOTENCY_PURGE_INTERVAL: {{ .Values.config.idempotencyPurgeInterval | quote }}
+  SESSION_SWEEP_INTERVAL: {{ .Values.config.sessionSweepInterval | quote }}
+  KAFKA_BROKERS: {{ .Values.kafka.brokers | quote }}
+  OUTBOX_RELAY_INTERVAL: {{ .Values.config.outboxRelayInterval | quote }}
+  OUTBOX_BATCH_SIZE: {{ .Values.config.outboxBatchSize | quote }}
+  OUTBOX_MAX_ATTEMPTS: {{ .Values.config.outboxMaxAttempts | quote }}
+  OUTBOX_RETENTION: {{ .Values.config.outboxRetention | quote }}

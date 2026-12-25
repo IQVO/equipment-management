@@ -1,0 +1,12 @@
+apiVersion: v2
+name: equipment-management
+description: Equipment Management — the physical equipment of a site (equipment types and units, pre-use inspections, sign-on sessions, site policy); publishes events on warehouse.equipment-management.events
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://github.com/IQVO/equipment-management
+keywords:
+  - ddd
+  - hexagonal-architecture
+  - warehouse-management-system
+  - golang

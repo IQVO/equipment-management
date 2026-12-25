@@ -1,0 +1,71 @@
+{{- /*
+Kong plugins owned by this application's chart.
+
+Fleet decision: ALL Kong configuration, routes AND plugins, belongs to the application's Helm chart, not to the infrastructure
+Terraform: chart-rendered objects are reconciled forever, while objects applied by a local-exec provisioner silently vanish on a
+cluster rebuild. Namespace-scoped KongPlugin objects are attached per route through the `konghq.com/plugins` annotation on
+httproute.yaml.
+
+  cors          the floor client (a browser page on another origin than the API) calls the REST API cross-origin. Exact origin
+                only, NEVER "*": the endpoints are unauthenticated. The client sends an Idempotency-Key header on every POST and
+                PUT (not CORS-safelisted, so the preflight must allow it) and reads Location (the new session or inspection),
+                Retry-After (a retryable 503) and Idempotency-Replayed (a stored answer), which the browser hides unless exposed.
+  prometheus    per-route RED metrics on Kong's status listener.
+  opentelemetry OTLP traces to the fleet collector (Kong itself must also run with its tracing instrumentations on).
+
+NO auth plugin, deliberately: authentication was removed fleet-wide and the gateway adds none. All three default to
+`enabled: false` here and are switched on by the infrastructure values, so this chart stays installable standalone.
+*/ -}}
+{{- range $name, $cfg := .Values.kongPlugins }}
+{{- if $cfg.enabled }}
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: {{ printf "%s-%s" (include "equipment-management.fullname" $) $name }}
+  labels:
+    {{- include "equipment-management.labels" $ | nindent 4 }}
+  annotations:
+    kubernetes.io/ingress.class: kong
+{{- if eq $name "cors" }}
+plugin: cors
+config:
+  origins:
+    - {{ $cfg.origin | quote }}
+  methods:
+    - GET
+    - POST
+    - PUT
+    - OPTIONS
+  headers:
+    - Accept
+    - Content-Type
+    - Origin
+    - Idempotency-Key
+  exposed_headers:
+    - Content-Length
+    - Location
+    - Retry-After
+    - Idempotency-Replayed
+  credentials: false
+  max_age: 3600
+  preflight_continue: false
+{{- else if eq $name "prometheus" }}
+plugin: prometheus
+config:
+  per_consumer: false
+  status_code_metrics: true
+  latency_metrics: true
+  bandwidth_metrics: true
+  upstream_health_metrics: true
+{{- else if eq $name "opentelemetry" }}
+plugin: opentelemetry
+config:
+  traces_endpoint: {{ $cfg.tracesEndpoint | quote }}
+  resource_attributes:
+    service.name: {{ printf "%s-kong" (include "equipment-management.fullname" $) | quote }}
+  propagation:
+    default_format: w3c
+{{- end }}
+---
+{{- end }}
+{{- end }}
