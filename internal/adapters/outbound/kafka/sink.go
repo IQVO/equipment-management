@@ -86,11 +86,13 @@ func (s *Sink) Send(ctx context.Context, m events.Message) error {
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 	msg := kafkago.Message{Topic: m.Topic, Key: m.Key, Value: m.Value, Headers: events.KafkaHeaders(m.Headers)}
+	ctx, span := startProducerSpan(ctx, &msg)
+	defer span.End()
 	if err := s.writer.WriteMessages(ctx, msg); err != nil {
 		if permanent(err) {
-			return fmt.Errorf("%w: kafka: write %s to %s: %w", events.ErrUndeliverable, m.EventType, m.Topic, err)
+			return failSpan(span, fmt.Errorf("%w: kafka: write %s to %s: %w", events.ErrUndeliverable, m.EventType, m.Topic, err))
 		}
-		return fmt.Errorf("kafka: write %s to %s: %w", m.EventType, m.Topic, err)
+		return failSpan(span, fmt.Errorf("kafka: write %s to %s: %w", m.EventType, m.Topic, err))
 	}
 	return nil
 }

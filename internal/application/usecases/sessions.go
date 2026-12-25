@@ -25,7 +25,8 @@ import (
 // change, whatever the key. A new session raises SignedOn and then the unit's AvailabilityChanged. A refusal saves
 // nothing, appends nothing and mints no session id. A sign-on that lost a race to the store's rules is answered as
 // the refusal it would have been had it come second: ErrUnitInUse or ErrAssociateAlreadySignedOn.
-func (s *Service) SignOn(ctx context.Context, in SignOnInput) (views.SignedOnView, error) {
+func (s *Service) SignOn(ctx context.Context, in SignOnInput) (out views.SignedOnView, err error) {
+	defer func() { s.countSignOn(ctx, out.Created, err) }()
 	associate, err := shared.NewAssociateID(in.AssociateID)
 	if err != nil {
 		return views.SignedOnView{}, err
@@ -40,7 +41,6 @@ func (s *Service) SignOn(ctx context.Context, in SignOnInput) (views.SignedOnVie
 	if err != nil {
 		return views.SignedOnView{}, err
 	}
-	var out views.SignedOnView
 	err = s.inUnit(ctx, func(ctx context.Context, now time.Time) error {
 		facts, err := s.signOnFacts(ctx, st, uc, associate, station)
 		if err != nil {
@@ -53,6 +53,20 @@ func (s *Service) SignOn(ctx context.Context, in SignOnInput) (views.SignedOnVie
 		return views.SignedOnView{}, err
 	}
 	return out, nil
+}
+
+func (s *Service) countSignOn(ctx context.Context, created bool, err error) {
+	if s.d.Metrics == nil {
+		return
+	}
+	outcome, reason := outcomeAccepted, ""
+	switch {
+	case err != nil:
+		outcome, reason = refusal(err)
+	case !created:
+		outcome = outcomeUnchanged
+	}
+	s.d.Metrics.SignOn(ctx, outcome, reason)
 }
 
 // signOnFacts reads what the decision needs in the lock order: unit, type and policy plain, the licence row for

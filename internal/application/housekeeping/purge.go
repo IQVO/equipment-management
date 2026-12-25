@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/claudioed/equipment-management/internal/application/errdesc"
 	"github.com/claudioed/equipment-management/internal/application/ports"
 	"github.com/claudioed/equipment-management/internal/application/repository"
 )
@@ -107,7 +108,7 @@ func (p *IdempotencyPurger) logPass(ctx context.Context) {
 func logPurge(ctx context.Context, logger *slog.Logger, what string, n int, err error) {
 	switch {
 	case err != nil && ctx.Err() == nil:
-		logger.WarnContext(ctx, what+" failed", "purged", n, "error", err.Error())
+		logger.WarnContext(ctx, what+" failed", "purged", n, "error", errdesc.Of(err))
 	case n > 0:
 		logger.InfoContext(ctx, what, "purged", n)
 	}

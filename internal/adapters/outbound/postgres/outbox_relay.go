@@ -9,8 +9,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/claudioed/equipment-management/internal/adapters/outbound/events"
+	"github.com/claudioed/equipment-management/internal/application/errdesc"
 )
 
 // Defaults of the relay.
@@ -137,7 +139,7 @@ func (r *OutboxRelay) Run(ctx context.Context) error {
 		case err != nil:
 			failures++
 			wait = Backoff(r.interval, failures)
-			r.logger.ErrorContext(ctx, "outbox relay pass failed", "error", err.Error(), "published", n, "retry_in", wait.String())
+			r.logger.ErrorContext(logContext(ctx, err), "outbox relay pass failed", "error", errdesc.Of(err), "published", n, "retry_in", wait.String())
 		case n >= r.batchSize:
 			failures, wait = 0, 0
 		default:
@@ -151,6 +153,16 @@ func (r *OutboxRelay) Run(ctx context.Context) error {
 		}
 	}
 	return ctx.Err()
+}
+
+// logContext is ctx carrying the producer span of a failed send, when the sink's error names one, so the failure line
+// has its trace id.
+func logContext(ctx context.Context, err error) context.Context {
+	var traced interface{ SpanContext() trace.SpanContext }
+	if errors.As(err, &traced) {
+		return trace.ContextWithSpanContext(ctx, traced.SpanContext())
+	}
+	return ctx
 }
 
 // pendingRow is one claimed row.
@@ -259,9 +271,9 @@ func (r *OutboxRelay) park(ctx context.Context, tx pgx.Tx, p pendingRow, sendErr
 		p.id, sendErr.Error(), r.maxAttempts).Scan(&attempts); err != nil {
 		return errors.Join(fmt.Errorf("outbox relay: send %s (row %d): %w", p.msg.EventType, p.id, sendErr), fmt.Errorf("outbox relay: park: %w", err))
 	}
-	r.logger.ErrorContext(ctx, "outbox relay: row is undeliverable, parked at the attempt cap and no longer claimed",
+	r.logger.ErrorContext(logContext(ctx, sendErr), "outbox relay: row is undeliverable, parked at the attempt cap and no longer claimed",
 		"outbox_id", p.id, "topic", p.msg.Topic, "event_type", p.msg.EventType, "key", string(p.msg.Key),
-		"attempts", attempts, "max_attempts", r.maxAttempts, "error", sendErr.Error(),
+		"attempts", attempts, "max_attempts", r.maxAttempts, "error", errdesc.Of(sendErr),
 		"rearm", "UPDATE outbox_events SET attempts = 0 WHERE id = <outbox_id>")
 	if r.observer != nil {
 		r.observer.OutboxFailed()
@@ -281,9 +293,9 @@ func (r *OutboxRelay) fail(ctx context.Context, tx pgx.Tx, p pendingRow, sendErr
 	if cerr := tx.Commit(ctx); cerr != nil {
 		err = errors.Join(err, fmt.Errorf("outbox relay: commit: %w", cerr))
 	} else if r.maxAttempts > 0 && attempts >= r.maxAttempts {
-		r.logger.ErrorContext(ctx, "outbox relay: row reached the attempt cap and is no longer claimed",
+		r.logger.ErrorContext(logContext(ctx, sendErr), "outbox relay: row reached the attempt cap and is no longer claimed",
 			"outbox_id", p.id, "topic", p.msg.Topic, "event_type", p.msg.EventType, "key", string(p.msg.Key),
-			"attempts", attempts, "max_attempts", r.maxAttempts, "error", sendErr.Error(),
+			"attempts", attempts, "max_attempts", r.maxAttempts, "error", errdesc.Of(sendErr),
 			"rearm", "UPDATE outbox_events SET attempts = 0 WHERE id = <outbox_id>")
 	}
 	if r.observer != nil {

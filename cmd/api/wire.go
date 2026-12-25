@@ -123,6 +123,11 @@ func wire(ctx context.Context, cfg config, logger *slog.Logger) (*app, error) {
 		pool.Close()
 		return nil, fmt.Errorf("metrics: %w", err)
 	}
+	business, err := telemetry.NewBusiness()
+	if err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("metrics: %w", err)
+	}
 	outbox := postgres.NewOutboxStore(pool)
 	if err := metrics.WatchOutbox(func(ctx context.Context) (telemetry.Backlog, error) {
 		b, err := outbox.Backlog(ctx, cfg.maxAttempts)
@@ -137,6 +142,7 @@ func wire(ctx context.Context, cfg config, logger *slog.Logger) (*app, error) {
 		Inspections: postgres.NewInspectionRepo(pool), Policies: postgres.NewPolicyRepo(pool), Sessions: postgres.NewSessionRepo(pool),
 		Licences: postgres.NewLicenceRepo(pool), Feed: postgres.NewLicenceFeed(pool), UoW: uow,
 		Clock: system.Clock{}, Ids: system.NewIDGenerator(), Events: postgres.NewOutboxWriter(pool, events.Encoder{}),
+		Metrics: business,
 	})
 	idempotency := postgres.NewIdempotencyStore(pool)
 	// Readiness is Postgres only: the outbox absorbs a broker outage, so a Kafka that is down must not take the API out of

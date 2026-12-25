@@ -24,7 +24,8 @@ import (
 // ErrUnitInUse, ErrUnitNotAvailable); a checklist version other than the one the type pins
 // (ErrTemplateVersionStale); then the refusals of the evaluation. A unit in use is never inspected: its operator
 // reports a defect instead.
-func (s *Service) SubmitInspection(ctx context.Context, in SubmitInspectionInput) (views.RecordedView, error) {
+func (s *Service) SubmitInspection(ctx context.Context, in SubmitInspectionInput) (out views.RecordedView, err error) {
+	defer func() { s.countInspection(ctx, out.Inspection.Result, err) }()
 	st, uc, err := unitKey(in.Site, in.UnitCode)
 	if err != nil {
 		return views.RecordedView{}, err
@@ -33,7 +34,6 @@ func (s *Service) SubmitInspection(ctx context.Context, in SubmitInspectionInput
 	if err != nil {
 		return views.RecordedView{}, err
 	}
-	var out views.RecordedView
 	err = s.inUnit(ctx, func(ctx context.Context, now time.Time) error {
 		u, ty, err := s.loadInspectable(ctx, st, uc)
 		if err != nil {
@@ -60,6 +60,20 @@ func (s *Service) SubmitInspection(ctx context.Context, in SubmitInspectionInput
 		return views.RecordedView{}, err
 	}
 	return out, nil
+}
+
+func (s *Service) countInspection(ctx context.Context, result string, err error) {
+	if s.d.Metrics == nil {
+		return
+	}
+	outcome, reason := outcomePass, ""
+	switch {
+	case err != nil:
+		outcome, reason = refusal(err)
+	case result == string(inspection.ResultFail):
+		outcome = outcomeFail
+	}
+	s.d.Metrics.Inspection(ctx, outcome, reason)
 }
 
 // loadInspectable loads the unit under lock and its type, and checks the preconditions that need them.

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/claudioed/equipment-management/internal/application/errdesc"
 	"github.com/claudioed/equipment-management/internal/domain/session"
 )
 
@@ -64,7 +65,7 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	p := problemFor(err)
 	detail := err.Error()
 	if p.status >= http.StatusInternalServerError {
-		slog.ErrorContext(r.Context(), "request failed", "error", logReplacer.Replace(err.Error()), "method", logReplacer.Replace(r.Method), "path", logReplacer.Replace(r.URL.Path))
+		slog.ErrorContext(r.Context(), "request failed", "error", logReplacer.Replace(errdesc.Of(err)), "method", logReplacer.Replace(r.Method), "path", logReplacer.Replace(r.URL.Path))
 		detail = p.detail
 	}
 	if p.retryAfter != "" {
