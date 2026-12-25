@@ -17,8 +17,12 @@
   sign-on gate.
 - **OutOfServiceReason**: `FAILED_INSPECTION`, `DEFECT_REPORTED` (both set by the system), `REPAIR`, `DAMAGE`,
   `MAINTENANCE`, `OTHER` (the four a person may name). A code, never free text.
-- **Capability**: `access:<name>`, `hu:<name>` or `equip:<name>` (name 1 to 40 of `a-z 0-9 -`). The vocabulary belongs
-  to process-path-management; this context grants `equip:<type code>` for every type and checks only the shape.
+- **Capability**: `access:<CLASS>`, `hu:<unit>` or `equip:<type code>`. The grammar is per namespace and follows the
+  vocabulary owner (ADR 0012): the access class is upper case, `[A-Z][A-Z_]{0,39}` (`FLOOR`, `STEP`, `LIFT_LOW`,
+  `LIFT_HIGH`, `VNA` today; a pattern, so a class the owner adds needs no release), and `hu:` and `equip:` take
+  `[a-z0-9-]{1,40}`. The vocabulary belongs to process-path-management; this context grants `equip:<type code>` for
+  every type and checks only the shape. The same pattern is in the REST `Capability` schema and the `capabilities` of
+  `EquipmentTypeDefined` and `EquipmentSignedOn`.
 - **TypeCode** `^[a-z0-9][a-z0-9-]{0,39}$`. **UnitCode** `^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$`, unique within a site.
   **TemplateID** has the shape of a type code.
 - **SiteCode**, **AssociateID**, **StationID**, **QualificationName**: trimmed opaque tokens of 1 to 64 (qualification

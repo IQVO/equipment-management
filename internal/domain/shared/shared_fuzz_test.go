@@ -124,15 +124,18 @@ func FuzzNewTemplateID(f *testing.F) {
 }
 
 func FuzzNewCapability(f *testing.F) {
-	for _, s := range []string{"access:LIFT_LOW", "hu:pallet", "equip:reach-truck", "", "access:", "skill:pick", "access:A", "access:a\n", "\xff"} {
+	for _, s := range []string{"access:LIFT_LOW", "access:LIFT_HIGH", "access:lift-high", "access:A_", "hu:pallet", "hu:PALLET", "equip:reach-truck", "", "access:", "skill:pick", "access:A", "access:a\n", "\xff"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
 		v, err := shared.NewCapability(s)
 		if err != nil {
+			if reCapability.MatchString(s) {
+				t.Fatalf("NewCapability(%q) refused what the grammar accepts: %v", s, err)
+			}
 			return
 		}
-		if v.String() != s || !v.Valid() || v.Namespace()+":"+v.Name() != s {
+		if v.String() != s || !v.Valid() || v.Namespace()+":"+v.Name() != s || !reCapability.MatchString(s) {
 			t.Fatalf("NewCapability(%q) = %q", s, v)
 		}
 	})

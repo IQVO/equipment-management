@@ -90,9 +90,10 @@ Introduce `equipment-management` as a new bounded context in the WMS subdomain (
 - **Type**: a kind of equipment, with a class (`POWERED_TRUCK`, `MOBILE_AID`, `DEVICE`), the capabilities every
   unit of it grants, optional limits and the licence it needs.
 - **Unit**: one piece of equipment of a type at a site.
-- **Capability**: a namespaced grant, `access:<class>`, `hu:<unit>` or `equip:<type>`. This context grants
-  `equip:<type code>` for every type and validates the shape of the others; the vocabulary belongs to
-  process-path-management.
+- **Capability**: a namespaced grant, `access:<CLASS>` (upper case, for example `LIFT_HIGH`), `hu:<unit>` or
+  `equip:<type>` (lower case). This context grants `equip:<type code>` for every type and validates the shape of the
+  others; the vocabulary belongs to process-path-management. *Change note (ADR 0012):* the class was first written in
+  lower case with a hyphen; it was changed because the vocabulary owner writes it upper case.
 - **Session**: the period an associate is signed on to a unit.
 - **Pre-use inspection**: a checklist answered before a unit is placed in service.
 - **Out of service**: a unit that is not to be used, with a reason code and the time it left service.
