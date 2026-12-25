@@ -59,15 +59,15 @@ func TestSignOnRaisesTheFactsAConsumerNeeds(t *testing.T) {
 	}
 	on := onlyEvent[session.SignedOn](t, s.PullEvents())
 	checkSignedOnEvent(t, on, now)
-	caps := []shared.Capability{"access:lift-high", "equip:reach-truck", "hu:pallet"}
+	caps := []shared.Capability{"access:LIFT_HIGH", "equip:reach-truck", "hu:pallet"}
 	if !slices.Equal(on.Capabilities, caps) || !slices.Equal(s.Capabilities(), caps) || on.Limits != (session.Limits{Positions: 1, MaxLoadKg: 1600}) || s.Limits() != on.Limits {
 		t.Fatalf("SignedOn capabilities/limits = %v %+v; session %v", on.Capabilities, on.Limits, s.Capabilities())
 	}
 	checkSessionAccessors(t, s, now)
 	// The grants are a copy: a caller cannot change the session or the event through each other.
-	s.Capabilities()[0] = "access:x"
-	on.Capabilities[0] = "access:x"
-	if s.Capabilities()[0] != "access:lift-high" {
+	s.Capabilities()[0] = "access:X"
+	on.Capabilities[0] = "access:X"
+	if s.Capabilities()[0] != "access:LIFT_HIGH" {
 		t.Fatal("the session's capabilities were changed through an accessor")
 	}
 	if _, ok := mustAnonymous(t).Station(); ok {
@@ -88,8 +88,8 @@ func checkSignedOnEvent(t *testing.T, on session.SignedOn, now time.Time) {
 func TestSignedOnEventHoldsItsOwnCopyOfTheGrants(t *testing.T) {
 	s := mustAnonymous(t)
 	on := onlyEvent[session.SignedOn](t, s.PullEvents())
-	on.Capabilities[0] = "access:x"
-	if s.Capabilities()[0] != "access:lift-high" {
+	on.Capabilities[0] = "access:X"
+	if s.Capabilities()[0] != "access:LIFT_HIGH" {
 		t.Fatal("the event shares the session's grants")
 	}
 }

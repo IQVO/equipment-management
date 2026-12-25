@@ -102,7 +102,7 @@ func cartInput() usecases.TypeInput {
 // truckInput is a reach truck pinning version pin of the checklist "pre-use".
 func truckInput(pin int) usecases.TypeInput {
 	return usecases.TypeInput{
-		Code: "reach-truck", Name: "Reach truck", Class: "POWERED_TRUCK", Capabilities: []string{"access:lift-high", "hu:pallet"},
+		Code: "reach-truck", Name: "Reach truck", Class: "POWERED_TRUCK", Capabilities: []string{"access:LIFT_HIGH", "hu:pallet"},
 		MaxLoadKg: 1600, MaxLiftHeightDm: 105, Positions: 1, LicenceQualification: "reach-truck", RequiresPreUseCheck: true,
 		ChecklistTemplateID: "pre-use", ChecklistTemplateVersion: pin,
 	}

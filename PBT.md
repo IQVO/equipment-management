@@ -65,7 +65,8 @@ for one key are not a case the producer can send.
 |---|---|---|
 | `TestPropDefineTypeNeverLosesTheEquipCapability` | `internal/domain/equipment` | an accepted type grants `equip:<code>`, its grants are sorted, unique and valid, and there are at most nine |
 | `TestPropUnitCodesGeneratedFromTheRuleAreAccepted` | `internal/domain/shared` | every code the unit code rule describes is accepted unchanged |
-| `TestPropCapabilitiesGeneratedFromTheRuleAreAccepted` | `internal/domain/shared` | every capability the rule describes is accepted and splits into its namespace and name |
+| `TestPropCapabilitiesGeneratedFromTheRuleAreAccepted` | `internal/domain/shared` | every capability the rule describes (upper-case access class, lower-case `hu:` and `equip:`) is accepted and splits into its namespace and name |
+| `TestPropCapabilityAgreesWithItsGrammarOnNearMisses`, `TestPropAccessNamesAreUpperCaseAndTheOthersLowerCase`, `TestPropNamespaceAndNameRoundTrip` | `internal/domain/shared` | the parser agrees with the per-namespace grammar on near misses; changing the case of an access class or of a `hu:`/`equip:` name makes it refused |
 | `TestPropVersionNextIsStrictlyIncreasing` | `internal/domain/shared` | `Next` adds exactly one |
 | `TestPropItemCodeParserAgreesWithItsRegexp`, `TestPropItemCodesGeneratedFromTheRuleAreAccepted` | `internal/domain/inspection` | the item code parser accepts exactly what the rule describes, unchanged |
 | `TestPropAnswerParserAcceptsExactlyTheThreeCodes` | `internal/domain/inspection` | only `OK`, `DEFECT` and `NOT_APPLICABLE`, exactly, are answers |

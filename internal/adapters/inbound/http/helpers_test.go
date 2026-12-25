@@ -156,10 +156,10 @@ func itoa(n int) string { return strconv.Itoa(n) }
 // The definitions the tests share. A powered truck pins a checklist, which the routes of this change cannot publish:
 // publishTemplate does it through the use cases.
 const (
-	jackType = `{"code":"pallet-jack","name":"Pallet jack","class":"MOBILE_AID","capabilities":["hu:pallet","access:floor"],"limits":{"max_load_kg":2000,"positions":2}}`
-	jackBody = `{"name":"Pallet jack","class":"MOBILE_AID","capabilities":["hu:pallet","access:floor"],"limits":{"max_load_kg":2000,"positions":2}}`
+	jackType = `{"code":"pallet-jack","name":"Pallet jack","class":"MOBILE_AID","capabilities":["hu:pallet","access:FLOOR"],"limits":{"max_load_kg":2000,"positions":2}}`
+	jackBody = `{"name":"Pallet jack","class":"MOBILE_AID","capabilities":["hu:pallet","access:FLOOR"],"limits":{"max_load_kg":2000,"positions":2}}`
 	cartType = `{"code":"tote-cart","name":"Tote cart","class":"DEVICE"}`
-	reachDef = `{"code":"reach-truck","name":"Reach truck","class":"POWERED_TRUCK","capabilities":["access:lift-high"],"limits":{"max_load_kg":2500,"max_lift_height_m":9.5,"positions":1},` +
+	reachDef = `{"code":"reach-truck","name":"Reach truck","class":"POWERED_TRUCK","capabilities":["access:LIFT_HIGH"],"limits":{"max_load_kg":2500,"max_lift_height_m":9.5,"positions":1},` +
 		`"licence_qualification":"reach-truck","requires_pre_use_check":true,"checklist_template_id":"pre-use","checklist_template_version":1}`
 )
 

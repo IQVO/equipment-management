@@ -30,14 +30,14 @@ func TestTypeSnapshotRoundTrip(t *testing.T) {
 func TestTypeSnapshotCarriesTheStoredFields(t *testing.T) {
 	snap := mustType(t, truckDef()).Snapshot()
 	want := equipment.TypeSnapshot{
-		Code: "reach-truck", Name: "Reach truck", Class: "POWERED_TRUCK", Capabilities: []string{"access:lift-high", "equip:reach-truck", "hu:pallet"},
+		Code: "reach-truck", Name: "Reach truck", Class: "POWERED_TRUCK", Capabilities: []string{"access:LIFT_HIGH", "equip:reach-truck", "hu:pallet"},
 		MaxLoadKg: 1600, MaxLiftHeightDm: 105, Positions: 1, Licence: "reach-truck", RequiresPreUseCheck: true, TemplateID: "pre-use-reach", TemplateVersion: 2, Version: 1,
 	}
 	if !reflect.DeepEqual(snap, want) {
 		t.Fatalf("snapshot = %+v, want %+v", snap, want)
 	}
 	snap.Capabilities[0] = "hu:changed"
-	if got := mustType(t, truckDef()).Snapshot().Capabilities[0]; got != "access:lift-high" {
+	if got := mustType(t, truckDef()).Snapshot().Capabilities[0]; got != "access:LIFT_HIGH" {
 		t.Fatalf("a snapshot shares its slice: %q", got)
 	}
 }
@@ -58,9 +58,9 @@ func TestRestoreTypeRefusesBrokenSnapshots(t *testing.T) {
 		"half a checklist":         func(s *equipment.TypeSnapshot) { s.TemplateVersion = 0 },
 		"bad limits":               func(s *equipment.TypeSnapshot) { s.Positions = 65 },
 		"negative limits":          func(s *equipment.TypeSnapshot) { s.MaxLoadKg = -1 },
-		"capability missing equip": func(s *equipment.TypeSnapshot) { s.Capabilities = []string{"access:lift-high", "hu:pallet"} },
+		"capability missing equip": func(s *equipment.TypeSnapshot) { s.Capabilities = []string{"access:LIFT_HIGH", "hu:pallet"} },
 		"capabilities unsorted": func(s *equipment.TypeSnapshot) {
-			s.Capabilities = []string{"hu:pallet", "equip:reach-truck", "access:lift-high"}
+			s.Capabilities = []string{"hu:pallet", "equip:reach-truck", "access:LIFT_HIGH"}
 		},
 		"capabilities duplicated":  func(s *equipment.TypeSnapshot) { s.Capabilities = []string{"equip:reach-truck", "equip:reach-truck"} },
 		"capability malformed":     func(s *equipment.TypeSnapshot) { s.Capabilities = []string{"equip:reach-truck", "pallet"} },

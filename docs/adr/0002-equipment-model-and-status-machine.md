@@ -20,11 +20,16 @@ can all move, so that each of them is a transition of one table instead of a rul
    changes. The type is global: one definition for the whole fleet (ADR 0001 decision 1).
 2. **Class.** The class is closed: `POWERED_TRUCK`, `MOBILE_AID`, `DEVICE`. A powered truck requires a pre-use
    check and names a licence; a mobile aid and a device may do either.
-3. **Capabilities.** A type lists up to eight grants, each `^(access|hu|equip):[a-z0-9-]{1,40}$`, and the domain
+3. **Capabilities.** A type lists up to eight grants, each `^(access:[A-Z][A-Z_]{0,39}|(hu|equip):[a-z0-9-]{1,40})$`, and the domain
    always adds `equip:<code>`, so a type can never grant nothing. The stored list is sorted and holds each grant
    once. A type may not list the `equip:` capability of another type: `equip:<code>` is the one equipment grant a
    type makes, and it is its own. This context checks the shape of a grant and never defines a name beyond
    `equip:<code>`; the vocabulary belongs to process-path-management.
+
+   *Change note (ADR 0012):* decision 3 first read `^(access|hu|equip):[a-z0-9-]{1,40}$`, one lower-case grammar for
+   the three namespaces. It was changed because the vocabulary owner writes the access classes in upper case
+   (`FLOOR`, `STEP`, `LIFT_LOW`, `LIFT_HIGH`, `VNA`), so a grant spelled `access:lift-high` could never match a need
+   derived from them. `access:` now takes `[A-Z][A-Z_]{0,39}`; `hu:` and `equip:` keep `[a-z0-9-]{1,40}`.
 4. **Limits.** Three optional limits, each omitted when absent: `max_load_kg` 1 to 100000, `max_lift_height_m` 0.1
    to 30.0 in one decimal (held as a whole number of decimetres, 1 to 300), `positions` 1 to 64.
 5. **Licence.** An optional qualification name of 1 to 80 bytes, opaque to this context: it is the name of a

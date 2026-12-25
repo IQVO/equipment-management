@@ -41,9 +41,9 @@ var (
 	// ErrInvalidTemplateID is returned when a checklist template id is not 1..40 characters of [a-z0-9-]
 	// starting with a lower-case letter or digit.
 	ErrInvalidTemplateID = errors.New("template id must be 1..40 characters of a-z 0-9 -, starting with a lower-case letter or digit")
-	// ErrInvalidCapability is returned when a capability is not access:<name>, hu:<name> or equip:<name>
-	// with a name of 1..40 characters of [a-z0-9-].
-	ErrInvalidCapability = errors.New("capability must be access:<name>, hu:<name> or equip:<name> with 1..40 characters of a-z 0-9 -")
+	// ErrInvalidCapability is returned when a capability is not access:<CLASS> (an upper-case class,
+	// [A-Z][A-Z_]{0,39}), hu:<unit> or equip:<type code> (1..40 characters of [a-z0-9-]).
+	ErrInvalidCapability = errors.New("capability must be access:<CLASS> with 1..40 characters of A-Z _ starting with a letter, or hu:<name> or equip:<name> with 1..40 characters of a-z 0-9 -")
 )
 
 // validToken is the rule of every opaque identifier of the fleet: 1..limit bytes of valid UTF-8 with no

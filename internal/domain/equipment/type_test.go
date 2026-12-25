@@ -15,7 +15,7 @@ func TestDefineTypeKeepsTheDefinitionAndAddsTheEquipCapability(t *testing.T) {
 	if ty.Code() != "reach-truck" || ty.Name() != "Reach truck" || ty.Class() != equipment.ClassPoweredTruck || ty.Version() != 1 {
 		t.Fatalf("type = %s %q %s v%d", ty.Code(), ty.Name(), ty.Class(), ty.Version())
 	}
-	want := []shared.Capability{"access:lift-high", "equip:reach-truck", "hu:pallet"}
+	want := []shared.Capability{"access:LIFT_HIGH", "equip:reach-truck", "hu:pallet"}
 	if !reflect.DeepEqual(ty.Capabilities(), want) {
 		t.Fatalf("capabilities = %v, want %v", ty.Capabilities(), want)
 	}
@@ -48,9 +48,9 @@ func TestDefineTypeRaisesTypeDefinedAtVersionOne(t *testing.T) {
 
 func TestCapabilitiesAreNormalised(t *testing.T) {
 	def := aidDef()
-	def.Capabilities = []shared.Capability{"hu:pallet", "access:step", "hu:pallet", "equip:order-picker-cart", "access:floor"}
+	def.Capabilities = []shared.Capability{"hu:pallet", "access:STEP", "hu:pallet", "equip:order-picker-cart", "access:FLOOR"}
 	ty := mustType(t, def)
-	want := []shared.Capability{"access:floor", "access:step", "equip:order-picker-cart", "hu:pallet"}
+	want := []shared.Capability{"access:FLOOR", "access:STEP", "equip:order-picker-cart", "hu:pallet"}
 	if !reflect.DeepEqual(ty.Capabilities(), want) {
 		t.Fatalf("capabilities = %v, want sorted, unique and with the own equip capability: %v", ty.Capabilities(), want)
 	}
@@ -75,7 +75,7 @@ func TestCapabilityCountAndShape(t *testing.T) {
 	// Duplicates and the own equip capability do not count towards the eight.
 	def.Capabilities = append(append([]shared.Capability{}, eight...), "hu:unit-a", "equip:order-picker-cart")
 	mustType(t, def)
-	for _, bad := range []shared.Capability{"", "skill:pick", "hu:UPPER", "equip:other-truck", "access:"} {
+	for _, bad := range []shared.Capability{"", "skill:pick", "hu:UPPER", "equip:other-truck", "access:", "access:lift-high", "access:Lift_High", "access:floor", "hu:LIFT_HIGH"} {
 		def.Capabilities = []shared.Capability{bad}
 		_, err := equipment.DefineType(t0, def)
 		isErr(t, "capability "+string(bad), err, equipment.ErrInvalidCapabilities)
@@ -234,12 +234,12 @@ func TestAccessorsReturnCopies(t *testing.T) {
 	def.Capabilities[0] = "hu:changed"
 	ty.Capabilities()[0] = "hu:changed"
 	ty.Definition().Capabilities[0] = "hu:changed"
-	if got := ty.Capabilities()[0]; got != "access:lift-high" {
+	if got := ty.Capabilities()[0]; got != "access:LIFT_HIGH" {
 		t.Fatalf("a caller changed the type through a slice: %q", got)
 	}
 	e := onlyEvent[equipment.TypeDefined](t, ty.PullEvents())
 	e.Capabilities[0] = "hu:changed"
-	if got := ty.Capabilities()[0]; got != "access:lift-high" {
+	if got := ty.Capabilities()[0]; got != "access:LIFT_HIGH" {
 		t.Fatalf("an event shares its slice with the type: %q", got)
 	}
 }
@@ -263,7 +263,7 @@ func TestRedefineRaisesTheVersionAndAnEvent(t *testing.T) {
 	def := truckDef()
 	def.Name = "Reach truck (narrow aisle)"
 	def.Limits.MaxLoadKg = 1800
-	def.Capabilities = []shared.Capability{"access:vna"}
+	def.Capabilities = []shared.Capability{"access:VNA"}
 	if err := ty.Redefine(t0.Add(time.Hour), def, true); err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +272,7 @@ func TestRedefineRaisesTheVersionAndAnEvent(t *testing.T) {
 	}
 	e := onlyEvent[equipment.TypeDefined](t, ty.PullEvents())
 	if e.Version != 2 || e.Name != "Reach truck (narrow aisle)" || !e.OccurredAt.Equal(t0.Add(time.Hour)) ||
-		!reflect.DeepEqual(e.Capabilities, []shared.Capability{"access:vna", "equip:reach-truck"}) {
+		!reflect.DeepEqual(e.Capabilities, []shared.Capability{"access:VNA", "equip:reach-truck"}) {
 		t.Fatalf("event = %+v", e)
 	}
 }
@@ -283,7 +283,7 @@ func TestRedefineRefusals(t *testing.T) {
 
 	isErr(t, "no change", ty.Redefine(t0, ty.Definition(), false), equipment.ErrNoChange)
 	same := truckDef()
-	same.Capabilities = []shared.Capability{"hu:pallet", "access:lift-high", "equip:reach-truck"}
+	same.Capabilities = []shared.Capability{"hu:pallet", "access:LIFT_HIGH", "equip:reach-truck"}
 	isErr(t, "same definition, other capability order", ty.Redefine(t0, same, true), equipment.ErrNoChange)
 
 	other := truckDef()

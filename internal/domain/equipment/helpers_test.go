@@ -27,7 +27,7 @@ func truckDef() equipment.TypeDefinition {
 		Code:                "reach-truck",
 		Name:                "Reach truck",
 		Class:               equipment.ClassPoweredTruck,
-		Capabilities:        []shared.Capability{"access:lift-high", "hu:pallet"},
+		Capabilities:        []shared.Capability{"access:LIFT_HIGH", "hu:pallet"},
 		Limits:              equipment.Limits{MaxLoadKg: 1600, MaxLiftHeightDm: 105, Positions: 1},
 		Licence:             "reach-truck",
 		RequiresPreUseCheck: true,

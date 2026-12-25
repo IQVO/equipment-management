@@ -18,7 +18,7 @@ func TestDefineAndReadATypeAnswersTheFullDefinition(t *testing.T) {
 		t.Fatalf("type body = %v", m)
 	}
 	// The domain adds the capability every type grants and stores the list sorted.
-	assertCapabilities(t, m, "access:floor", "equip:pallet-jack", "hu:pallet")
+	assertCapabilities(t, m, "access:FLOOR", "equip:pallet-jack", "hu:pallet")
 	assertAbsent(t, a.body, m, "licence_qualification", "checklist_template_id", "checklist_template_version")
 	assertAbsent(t, a.body, limits, "max_lift_height_m")
 	got := f.get("/equipment-types/pallet-jack")
@@ -273,5 +273,17 @@ func TestAChecklistVersionBeyondAnyPublishedOneIsUnknownNotAServerError(t *testi
 	a := f.post("/equipment-types", `{"code":"cart","name":"Cart","class":"MOBILE_AID","requires_pre_use_check":true,"checklist_template_id":"pre-use","checklist_template_version":13126024333}`)
 	if a.status != 422 || a.slug(t) != "unknown-template" {
 		t.Fatalf("define = %d %.120s, want 422 unknown-template", a.status, a.body)
+	}
+}
+
+// An access class is written upper case, as the vocabulary owner publishes it; the old slug spelling is refused.
+func TestTheAccessClassOfAGrantIsUpperCase(t *testing.T) {
+	f := newFixture(t)
+	slug := strings.Replace(jackType, "access:FLOOR", "access:floor", 1)
+	if a := f.post("/equipment-types", slug); a.status != 422 || !strings.Contains(string(a.body), "invalid-capability") {
+		t.Fatalf("define with access:floor = %d %s, want 422 invalid-capability", a.status, a.body)
+	}
+	if a := f.post("/equipment-types", jackType); a.status != 201 {
+		t.Fatalf("define with access:FLOOR = %d %s", a.status, a.body)
 	}
 }

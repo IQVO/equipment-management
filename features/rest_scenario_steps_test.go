@@ -19,7 +19,7 @@ const (
 		`{"item_code":"brakes","text":"The brakes hold","required":true,"allow_not_applicable":true},` +
 		`{"item_code":"mirror","text":"The mirror is clean","allow_not_applicable":true}]}`
 
-	reachTruckDefinition = `{"code":"reach-truck","name":"Reach truck","class":"POWERED_TRUCK","capabilities":["access:lift-high","hu:pallet"],` +
+	reachTruckDefinition = `{"code":"reach-truck","name":"Reach truck","class":"POWERED_TRUCK","capabilities":["access:LIFT_HIGH","hu:pallet"],` +
 		`"limits":{"max_load_kg":2500,"max_lift_height_m":9.5,"positions":1},"licence_qualification":"reach-truck","requires_pre_use_check":true,` +
 		`"checklist_template_id":"pre-use","checklist_template_version":1}`
 
