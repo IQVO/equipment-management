@@ -24,7 +24,7 @@ import (
 var ErrNotFound = errors.New("ports: not found")
 
 // Event is a domain event handed to the outbox. Every event of the equipment, inspection and session packages
-// answers EventName; the outbox adapter of a later change type-switches on the concrete value to encode it.
+// answers EventName; the outbox writer type-switches on the concrete value to encode it.
 type Event interface {
 	EventName() string
 }
@@ -218,7 +218,7 @@ type IDGenerator interface {
 
 // EventSink is the outbox port: it takes the domain events an aggregate raised. The use cases call it inside the
 // unit of work, after the save succeeded, so the aggregate and its events commit or roll back together. The
-// adapter of a later change encodes the events as CloudEvents into the outbox table of the same transaction; this
+// Postgres adapter (OutboxWriter) encodes the events as CloudEvents into the outbox table of the same transaction; this
 // layer never writes to Kafka.
 type EventSink interface {
 	Append(ctx context.Context, events ...Event) error
