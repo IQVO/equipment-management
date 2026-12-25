@@ -12,7 +12,7 @@ import (
 func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
 
 func TestLoadConfigDefaults(t *testing.T) {
-	cfg, err := loadConfig(env(map[string]string{"DATABASE_URL": "postgres://db"}))
+	cfg, err := loadConfig(env(map[string]string{"DATABASE_URL": "postgres://db", "KAFKA_BROKERS": "k:9092"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,7 +23,8 @@ func TestLoadConfigDefaults(t *testing.T) {
 
 func TestLoadConfigReadsEveryVariable(t *testing.T) {
 	cfg, err := loadConfig(env(map[string]string{
-		"DATABASE_URL": "postgres://db", "MIGRATIONS_DATABASE_URL": "postgres://direct", "HTTP_ADDR": ":9090", "SHUTDOWN_DRAIN_DELAY": "0s",
+		"DATABASE_URL": "postgres://db", "KAFKA_BROKERS": "k:9092",
+		"MIGRATIONS_DATABASE_URL": "postgres://direct", "HTTP_ADDR": ":9090", "SHUTDOWN_DRAIN_DELAY": "0s",
 		"IDEMPOTENCY_PURGE_INTERVAL": "90s", "SESSION_SWEEP_INTERVAL": "30s", "LOG_LEVEL": "debug", "OTEL_SERVICE_NAME": "em", "OTEL_EXPORTER_OTLP_ENDPOINT": "collector:4317", "SERVICE_VERSION": "1.2.3",
 	}))
 	if err != nil {
@@ -35,10 +36,24 @@ func TestLoadConfigReadsEveryVariable(t *testing.T) {
 	}
 }
 
+// The broker list and the four outbox variables are read, the list split on commas and trimmed.
+func TestLoadConfigReadsTheKafkaAndOutboxVariables(t *testing.T) {
+	cfg, err := loadConfig(env(map[string]string{
+		"DATABASE_URL": "postgres://db", "KAFKA_BROKERS": "k1:9092, k2:9092", "OUTBOX_RELAY_INTERVAL": "250ms",
+		"OUTBOX_BATCH_SIZE": "7", "OUTBOX_MAX_ATTEMPTS": "3", "OUTBOX_RETENTION": "48h",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(cfg.kafkaBrokers, "|") != "k1:9092|k2:9092" || cfg.relayInterval != 250*time.Millisecond || cfg.relayBatch != 7 || cfg.maxAttempts != 3 || cfg.retention != 48*time.Hour {
+		t.Fatalf("config = %+v", cfg)
+	}
+}
+
 // A boot error names every variable that is wrong at once, before the listener binds.
 func TestLoadConfigNamesEveryProblemAtOnce(t *testing.T) {
-	_, err := loadConfig(env(map[string]string{"SHUTDOWN_DRAIN_DELAY": "soon", "IDEMPOTENCY_PURGE_INTERVAL": "never", "SESSION_SWEEP_INTERVAL": "often"}))
-	for _, name := range []string{"DATABASE_URL", "SHUTDOWN_DRAIN_DELAY", "IDEMPOTENCY_PURGE_INTERVAL", "SESSION_SWEEP_INTERVAL"} {
+	_, err := loadConfig(env(map[string]string{"SHUTDOWN_DRAIN_DELAY": "soon", "IDEMPOTENCY_PURGE_INTERVAL": "never", "SESSION_SWEEP_INTERVAL": "often", "OUTBOX_BATCH_SIZE": "many"}))
+	for _, name := range []string{"DATABASE_URL", "KAFKA_BROKERS", "SHUTDOWN_DRAIN_DELAY", "IDEMPOTENCY_PURGE_INTERVAL", "SESSION_SWEEP_INTERVAL", "OUTBOX_BATCH_SIZE"} {
 		if err == nil || !strings.Contains(err.Error(), name) {
 			t.Fatalf("error = %v, want %s named", err, name)
 		}

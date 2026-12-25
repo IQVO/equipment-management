@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -48,19 +49,14 @@ func TestStartLoopOutlivesTheShutdownContextAndStopWaitsForThePass(t *testing.T)
 	}
 }
 
-// The pool closes after every loop that uses it has stopped, in the order given.
-func TestBackgroundStopsRunInOrderBeforeThePoolCloses(t *testing.T) {
+// The tail of the exit order: the loops stop, in the order given, and finish what they were doing; then the pool
+// closes; the Kafka writer closes last, after the relay that used it has stopped and the pool is gone.
+func TestTheExitOrderIsLoopsThenThePoolThenTheKafkaWriter(t *testing.T) {
 	var order []string
-	stopBackgroundThenClosePool([]func(){func() { order = append(order, "purger") }}, func() { order = append(order, "pool") })
-	if len(order) != 2 || order[0] != "purger" || order[1] != "pool" {
-		t.Fatalf("order = %v", order)
-	}
-}
-
-// Events are published by a later change; until then a command's events are dropped, and the sink says so by name.
-func TestTheUnpublishedSinkAcceptsEveryEvent(t *testing.T) {
-	if err := (unpublishedEvents{}).Append(context.Background()); err != nil {
-		t.Fatal(err)
+	note := func(what string) func() { return func() { order = append(order, what) } }
+	stopBackgroundThenCloseAdapters([]func(){note("relay"), note("purges"), note("sweeper")}, note("pool"), note("writer"))
+	if got := strings.Join(order, ","); got != "relay,purges,sweeper,pool,writer" {
+		t.Fatalf("order = %s", got)
 	}
 }
 

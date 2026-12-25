@@ -42,6 +42,11 @@ cd "$(dirname "$0")/.."
 BIN="$(mktemp -d)/api"
 go build -o "$BIN" ./cmd/api
 
+# cmd/api requires KAFKA_BROKERS. This run exercises the REST surface only, so with no broker given it points at a port
+# nothing listens on: every command still commits, the events wait in the outbox and the relay logs that it cannot send
+# them (the API is ready regardless: /readyz looks at Postgres only). Export KAFKA_BROKERS to run against a real one.
+export KAFKA_BROKERS="${KAFKA_BROKERS:-127.0.0.1:1}"
+
 # The boot starts EMPTY (the migrations create the schema and insert no rows), so Schemathesis creates what it needs.
 LOG_LEVEL="${LOG_LEVEL:-warn}" HTTP_ADDR="127.0.0.1:${PORT}" "$BIN" &
 SERVER_PID=$!
