@@ -113,7 +113,7 @@ components:
             name: Reach truck
             class: POWERED_TRUCK
             capabilities:
-            - access:lift-high
+            - access:LIFT_HIGH
             - equip:reach-truck
             - hu:pallet
             requires_pre_use_check: true
@@ -285,7 +285,7 @@ components:
             associate_id: A-100
             station_id: S-12
             capabilities:
-            - access:lift-high
+            - access:LIFT_HIGH
             - equip:reach-truck
             - hu:pallet
             limits:
@@ -314,7 +314,7 @@ components:
             type_code: reach-truck
             associate_id: A-101
             capabilities:
-            - access:lift-high
+            - access:LIFT_HIGH
             - equip:reach-truck
             - hu:pallet
             limits:
@@ -699,9 +699,10 @@ components:
           - DEVICE
         capabilities: &id007
           type: array
+          description: 'The sorted, distinct grants. access:<CLASS> takes an upper-case access class as the capability vocabulary owner writes it (FLOOR, STEP, LIFT_LOW, LIFT_HIGH, VNA); hu:<unit> and equip:<type code> are lower case.'
           items:
             type: string
-            pattern: ^(access|hu|equip):[a-z0-9-]{1,40}$
+            pattern: ^(access:[A-Z][A-Z_]{0,39}|(hu|equip):[a-z0-9-]{1,40})$
           uniqueItems: true
         requires_pre_use_check:
           type: boolean
