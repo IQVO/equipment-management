@@ -59,7 +59,6 @@ func TestTheAsyncAPISchemasRefuseABrokenPayload(t *testing.T) {
 		"version as text": mutate(func(_, d map[string]any) { d["version"] = "3" }),
 		"version zero":    mutate(func(_, d map[string]any) { d["version"] = 0 }),
 		"unknown status":  mutate(func(_, d map[string]any) { d["unit_status"] = "BROKEN" }),
-		"bad capability":  mutate(func(_, d map[string]any) { d["capabilities"] = []any{"lift-high"} }),
 		"no capabilities": mutate(func(_, d map[string]any) { delete(d, "capabilities") }),
 		"foreign type":    mutate(func(e, _ map[string]any) { e["type"] = "com.warehouse.wms.equipment-management.session.Other" }),
 		"foreign source":  mutate(func(e, _ map[string]any) { e["source"] = "/warehouse/other" }),

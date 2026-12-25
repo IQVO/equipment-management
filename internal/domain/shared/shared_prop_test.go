@@ -16,7 +16,7 @@ import (
 var (
 	reUnitCode   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$`)
 	reTypeCode   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
-	reCapability = regexp.MustCompile(`^(access|hu|equip):[a-z0-9-]{1,40}$`)
+	reCapability = regexp.MustCompile(`^(access:[A-Z][A-Z_]{0,39}|(hu|equip):[a-z0-9-]{1,40})$`)
 	reUUIDv7     = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 )
 
@@ -50,7 +50,7 @@ func TestPropCodeParsersAgreeWithTheirRegexp(t *testing.T) {
 
 func TestPropCapabilitiesGeneratedFromTheRuleAreAccepted(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
-		s := rapid.StringMatching(`(access|hu|equip):[a-z0-9-]{1,40}`).Draw(t, "capability")
+		s := rapid.StringMatching(`(access:[A-Z][A-Z_]{0,39}|(hu|equip):[a-z0-9-]{1,40})`).Draw(t, "capability")
 		c, err := shared.NewCapability(s)
 		if err != nil || c.String() != s || c.Namespace()+":"+c.Name() != s {
 			t.Fatalf("NewCapability(%q) = %q, %v", s, c, err)

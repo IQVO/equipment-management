@@ -62,6 +62,11 @@ Feature: The REST surface keeps the promises of the types and the units
     Then the HTTP answer is 422 "invalid-capability"
     When I POST to "/equipment-types" under a fresh key:
       """
+      {"code":"cart","name":"Cart","class":"MOBILE_AID","capabilities":["access:lift-high"]}
+      """
+    Then the HTTP answer is 422 "invalid-capability"
+    When I POST to "/equipment-types" under a fresh key:
+      """
       {"code":"reach-truck","name":"Reach truck","class":"POWERED_TRUCK","requires_pre_use_check":true,"licence_qualification":"reach-truck","checklist_template_id":"pre-use","checklist_template_version":1}
       """
     Then the HTTP answer is 422 "unknown-template"

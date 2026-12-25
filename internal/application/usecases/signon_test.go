@@ -41,7 +41,7 @@ func wantLegacySession(t *testing.T, s views.SessionView) {
 		s.StationID != "PACK-04" || !s.StartedAt.Equal(t0) || s.EndedAt != nil || s.EndedReason != "" {
 		t.Fatalf("the session = %+v", s)
 	}
-	if want := []string{"access:lift-high", "equip:reach-truck", "hu:pallet"}; !equalStrings(s.Capabilities, want) || s.Limits.MaxLoadKg != 1600 || s.Limits.Positions != 1 {
+	if want := []string{"access:LIFT_HIGH", "equip:reach-truck", "hu:pallet"}; !equalStrings(s.Capabilities, want) || s.Limits.MaxLoadKg != 1600 || s.Limits.Positions != 1 {
 		t.Fatalf("grants and limits = %v %+v, want the type's snapshot %v", s.Capabilities, s.Limits, want)
 	}
 }

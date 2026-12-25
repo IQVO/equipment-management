@@ -2,6 +2,7 @@ package http_test
 
 import (
 	"os"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -10,6 +11,8 @@ import (
 	"gopkg.in/yaml.v3"
 
 	inboundhttp "github.com/claudioed/equipment-management/internal/adapters/inbound/http"
+	"github.com/claudioed/equipment-management/internal/domain/shared"
+	"github.com/claudioed/equipment-management/internal/testing/capabilitycases"
 )
 
 const specPath = "../../../../apis/openapi.yaml"
@@ -149,5 +152,33 @@ func TestOperationsWithABodyDeclare413And415(t *testing.T) {
 	// inspection, sign on, sign off (its body is optional) and replace a site's policy
 	if withBody != 9 {
 		t.Errorf("%d operations take a body, want 9", withBody)
+	}
+}
+
+// The capability pattern of the REST spec accepts and refuses what the domain grammar accepts and refuses.
+func TestTheOpenAPICapabilityPatternIsTheDomainGrammar(t *testing.T) {
+	raw, err := os.ReadFile(specPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Components struct {
+			Schemas map[string]struct {
+				Pattern string `yaml:"pattern"`
+			} `yaml:"schemas"`
+		} `yaml:"components"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	re, err := regexp.Compile(doc.Components.Schemas["Capability"].Pattern)
+	if err != nil || re.String() == "" {
+		t.Fatalf("the Capability schema has no usable pattern: %q, %v", re, err)
+	}
+	for _, grant := range append(capabilitycases.Accepted(), capabilitycases.Refused()...) {
+		_, domainErr := shared.NewCapability(grant)
+		if got := re.MatchString(grant); got != (domainErr == nil) {
+			t.Errorf("capability %q: the spec pattern accepts it = %v, the domain accepts it = %v", grant, got, domainErr == nil)
+		}
 	}
 }

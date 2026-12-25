@@ -14,12 +14,27 @@ Feature: An equipment type is a complete, closed definition
   Scenario: Every type grants its own equip capability and nothing else it was not given
     When I define the type "picking-cart" of class "MOBILE_AID" with pre-use check "false" and licence ""
     Then the type grants exactly "equip:picking-cart"
-    When I define the type "reach-truck" of class "POWERED_TRUCK" with pre-use check "true" and licence "reach-truck" granting "hu:pallet" and "access:lift-high"
-    Then the type grants exactly "access:lift-high, equip:reach-truck, hu:pallet"
+    When I define the type "reach-truck" of class "POWERED_TRUCK" with pre-use check "true" and licence "reach-truck" granting "hu:pallet" and "access:LIFT_HIGH"
+    Then the type grants exactly "access:LIFT_HIGH, equip:reach-truck, hu:pallet"
 
   Scenario: A type cannot grant the equip capability of another type
     When I define the type "picking-cart" of class "MOBILE_AID" with pre-use check "false" and licence "" granting "equip:reach-truck"
     Then the command is refused as "invalid-capability"
+
+  Scenario Outline: An access class is written as the vocabulary owner writes it
+    When I define the type "picking-cart" of class "MOBILE_AID" with pre-use check "false" and licence "" granting "<grant>"
+    Then <outcome>
+
+    Examples:
+      | grant            | outcome                                                 |
+      | access:FLOOR     | the type grants exactly "access:FLOOR, equip:picking-cart" |
+      | access:STEP      | the type grants exactly "access:STEP, equip:picking-cart"  |
+      | access:LIFT_LOW  | the type grants exactly "access:LIFT_LOW, equip:picking-cart" |
+      | access:LIFT_HIGH | the type grants exactly "access:LIFT_HIGH, equip:picking-cart" |
+      | access:VNA       | the type grants exactly "access:VNA, equip:picking-cart"   |
+      | access:lift-high | the command is refused as "invalid-capability"          |
+      | access:Lift_High | the command is refused as "invalid-capability"          |
+      | hu:PALLET        | the command is refused as "invalid-capability"          |
 
   Scenario: A grant outside the three namespaces is refused
     When I define the type "picking-cart" of class "MOBILE_AID" with pre-use check "false" and licence "" granting "skill:pick"

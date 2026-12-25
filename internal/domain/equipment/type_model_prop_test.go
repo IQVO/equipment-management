@@ -31,10 +31,10 @@ func candidates() []candidate {
 	return []candidate{
 		{"aid", aidDef(), 0, nil},
 		{"aid, grants reordered and repeated", aidWith(func(d *equipment.TypeDefinition) {
-			d.Capabilities = []shared.Capability{"hu:pallet", "access:step", "hu:pallet"}
+			d.Capabilities = []shared.Capability{"hu:pallet", "access:STEP", "hu:pallet"}
 		}), 1, nil},
 		{"aid, grants in another order", aidWith(func(d *equipment.TypeDefinition) {
-			d.Capabilities = []shared.Capability{"access:step", "hu:pallet", "equip:order-picker-cart"}
+			d.Capabilities = []shared.Capability{"access:STEP", "hu:pallet", "equip:order-picker-cart"}
 		}), 1, nil},
 		{"aid, other name", aidWith(func(d *equipment.TypeDefinition) { d.Name = "Cart" }), 2, nil},
 		{"aid, name with spaces around it", aidWith(func(d *equipment.TypeDefinition) { d.Name = "  Cart " }), 2, nil},
@@ -169,7 +169,7 @@ func TestPropTypeModelCoverage(t *testing.T) {
 func TestPropDefineTypeNeverLosesTheEquipCapability(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		code := rapid.StringMatching(`[a-z0-9][a-z0-9-]{0,39}`).Draw(t, "code")
-		grants := rapid.SliceOfN(rapid.StringMatching(`(access|hu)-?:?[a-z0-9-]{1,10}`), 0, 10).Draw(t, "grants")
+		grants := rapid.SliceOfN(rapid.StringMatching(`(access:[A-Z][A-Z_]{0,9}|(access|hu)-?:?[a-z0-9-]{1,10})`), 0, 10).Draw(t, "grants")
 		def := aidDef()
 		def.Code = shared.TypeCode(code)
 		for _, g := range grants {

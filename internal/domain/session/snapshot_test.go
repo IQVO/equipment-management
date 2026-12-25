@@ -56,7 +56,7 @@ func TestRestoreChecksEveryInvariant(t *testing.T) {
 		"ended, no reason":           {goodEnded, func(s *session.Snapshot) { s.EndedReason = "" }, nil},
 		"ended, bad reason":          {goodEnded, func(s *session.Snapshot) { s.EndedReason = "BOGUS" }, nil},
 		"no grants":                  {good, func(s *session.Snapshot) { s.Capabilities = nil }, nil},
-		"no equip grant":             {good, func(s *session.Snapshot) { s.Capabilities = []string{"access:lift-high"} }, nil},
+		"no equip grant":             {good, func(s *session.Snapshot) { s.Capabilities = []string{"access:LIFT_HIGH"} }, nil},
 		"another type's equip grant": {good, func(s *session.Snapshot) { s.Capabilities = []string{"equip:other"} }, nil},
 		"bad grant":                  {good, func(s *session.Snapshot) { s.Capabilities = []string{"equip:reach-truck", "nope"} }, nil},
 		"duplicate grant":            {good, func(s *session.Snapshot) { s.Capabilities = []string{"equip:reach-truck", "equip:reach-truck"} }, nil},

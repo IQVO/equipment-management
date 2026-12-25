@@ -90,7 +90,7 @@ paths:
               code: reach-truck
               name: Reach truck
               class: POWERED_TRUCK
-              capabilities: ["access:lift-high", "hu:pallet"]
+              capabilities: ["access:LIFT_HIGH", "hu:pallet"]
               limits: { max_load_kg: 2500, max_lift_height_m: 9.5, positions: 1 }
               licence_qualification: reach-truck
               requires_pre_use_check: true
@@ -112,7 +112,7 @@ paths:
                 code: reach-truck
                 name: Reach truck
                 class: POWERED_TRUCK
-                capabilities: ["access:lift-high", "equip:reach-truck", "hu:pallet"]
+                capabilities: ["access:LIFT_HIGH", "equip:reach-truck", "hu:pallet"]
                 limits: { max_load_kg: 2500, max_lift_height_m: 9.5, positions: 1 }
                 licence_qualification: reach-truck
                 requires_pre_use_check: true
@@ -160,7 +160,7 @@ paths:
                   - code: pallet-jack
                     name: Pallet jack
                     class: MOBILE_AID
-                    capabilities: ["access:floor", "equip:pallet-jack", "hu:pallet"]
+                    capabilities: ["access:FLOOR", "equip:pallet-jack", "hu:pallet"]
                     limits: { max_load_kg: 2000, positions: 2 }
                     requires_pre_use_check: false
                     version: 1
@@ -192,7 +192,7 @@ paths:
                 code: pallet-jack
                 name: Pallet jack
                 class: MOBILE_AID
-                capabilities: ["access:floor", "equip:pallet-jack", "hu:pallet"]
+                capabilities: ["access:FLOOR", "equip:pallet-jack", "hu:pallet"]
                 limits: { max_load_kg: 2000, positions: 2 }
                 requires_pre_use_check: false
                 version: 1
@@ -1027,7 +1027,7 @@ paths:
                 type_code: reach-truck
                 associate_id: A-1
                 station_id: PACK-04
-                capabilities: ["access:lift-high", "equip:reach-truck"]
+                capabilities: ["access:LIFT_HIGH", "equip:reach-truck"]
                 limits: { max_load_kg: 2500, positions: 1 }
                 status: ACTIVE
                 started_at: "2026-12-20T12:00:00Z"
@@ -1051,7 +1051,7 @@ paths:
                 type_code: reach-truck
                 associate_id: A-1
                 station_id: PACK-04
-                capabilities: ["access:lift-high", "equip:reach-truck"]
+                capabilities: ["access:LIFT_HIGH", "equip:reach-truck"]
                 limits: { max_load_kg: 2500, positions: 1 }
                 status: ACTIVE
                 started_at: "2026-12-20T12:00:00Z"
@@ -1115,7 +1115,7 @@ paths:
                 unit_code: RT-01
                 type_code: reach-truck
                 associate_id: A-1
-                capabilities: ["access:lift-high", "equip:reach-truck"]
+                capabilities: ["access:LIFT_HIGH", "equip:reach-truck"]
                 status: ENDED
                 started_at: "2026-12-20T12:00:00Z"
                 ended_at: "2026-12-20T16:30:00Z"
@@ -1161,7 +1161,7 @@ paths:
                 unit_code: RT-01
                 type_code: reach-truck
                 associate_id: A-1
-                capabilities: ["access:lift-high", "equip:reach-truck"]
+                capabilities: ["access:LIFT_HIGH", "equip:reach-truck"]
                 status: ACTIVE
                 started_at: "2026-12-20T12:00:00Z"
                 version: 1
@@ -1219,7 +1219,7 @@ paths:
                     unit_code: RT-01
                     type_code: reach-truck
                     associate_id: A-1
-                    capabilities: ["access:lift-high", "equip:reach-truck"]
+                    capabilities: ["access:LIFT_HIGH", "equip:reach-truck"]
                     status: ACTIVE
                     started_at: "2026-12-20T12:00:00Z"
                     version: 1
@@ -1523,7 +1523,7 @@ components:
       description: |
         A value the domain refuses. Problem types: `invalid-type` (a code, a name, a class, a licence name or a rule of the
         class: a powered truck requires a pre-use check and a licence, a check pins a checklist), `invalid-capability` (a
-        grant that is not `access:`, `hu:` or `equip:` with a name of 1 to 40 of a-z 0-9 -, more than 8 grants, or the
+        grant that is not `access:` with an upper-case class (A-Z _, 1 to 40, starting with a letter), `hu:` or `equip:` with a name of 1 to 40 of a-z 0-9 -, more than 8 grants, or the
         `equip:` capability of another type), `invalid-limits` (a limit out of its range, a limit given as 0 or less, a lift
         height that is not a multiple of 0.1), `unknown-template` (the pinned checklist version is not published). All FINAL.
       content:
@@ -1794,8 +1794,8 @@ components:
       enum: [AVAILABLE, AWAITING_INSPECTION, IN_USE, CHARGING, OUT_OF_SERVICE]
     Capability:
       type: string
-      description: "A grant, `access:<name>`, `hu:<name>` or `equip:<name>`, the name 1 to 40 characters of a-z 0-9 -. A type may name only its own `equip:` capability."
-      pattern: "^(access|hu|equip):[a-z0-9-]{1,40}$"
+      description: "A grant, `access:<CLASS>`, `hu:<unit>` or `equip:<type code>`. The access class is upper case with underscores, as the capability vocabulary owner writes it (`FLOOR`, `STEP`, `LIFT_LOW`, `LIFT_HIGH`, `VNA`), 1 to 40 characters of A-Z _ starting with a letter; the unit and the type code are 1 to 40 characters of a-z 0-9 -. A type may name only its own `equip:` capability."
+      pattern: "^(access:[A-Z][A-Z_]{0,39}|(hu|equip):[a-z0-9-]{1,40})$"
     OutOfServiceReason:
       type: string
       description: Why a unit is out of service. A person names `REPAIR`, `DAMAGE`, `MAINTENANCE` or `OTHER`; the system sets the other two.

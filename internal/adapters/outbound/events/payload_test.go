@@ -61,7 +61,7 @@ func TestTypeLimitsAreOnlyThoseSetAndTheLiftHeightIsInMetres(t *testing.T) {
 	if got := data["limits"]; !reflect.DeepEqual(got, want) {
 		t.Fatalf("limits = %v, want %v", got, want)
 	}
-	if got, want := data["capabilities"], []any{"access:lift-high", "equip:reach-truck", "hu:pallet"}; !reflect.DeepEqual(got, want) {
+	if got, want := data["capabilities"], []any{"access:LIFT_HIGH", "equip:reach-truck", "hu:pallet"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("capabilities = %v, want %v (sorted, with the type's own)", got, want)
 	}
 }
