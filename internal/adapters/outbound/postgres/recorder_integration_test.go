@@ -13,8 +13,8 @@ import (
 )
 
 // recordingSink is an event sink that writes in the unit of work's transaction, so the contract can see that events
-// commit and roll back with the rows. The outbox table and the encoding belong to a later change; the table here
-// is created by the test, in the test's own database, and is not part of the schema.
+// commit and roll back with the rows. The contract needs no encoder, so the table here
+// is not outbox_events: it is created by the test, in the test's own database, and is not part of the schema.
 type recordingSink struct{ pool *pgxpool.Pool }
 
 var _ ports.EventSink = (*recordingSink)(nil)

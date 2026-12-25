@@ -24,7 +24,7 @@ import (
 var ErrNotFound = errors.New("ports: not found")
 
 // Event is a domain event handed to the outbox. Every event of the equipment, inspection and session packages
-// answers EventName; the outbox adapter of a later change type-switches on the concrete value to encode it.
+// answers EventName; the outbox writer type-switches on the concrete value to encode it.
 type Event interface {
 	EventName() string
 }
@@ -189,6 +189,14 @@ type IdempotencyStore interface {
 	Purge(ctx context.Context, cutoff time.Time, limit int) (int, error)
 }
 
+// OutboxRetention deletes the outbox rows that were published long enough ago.
+type OutboxRetention interface {
+	// PurgePublished deletes at most limit published rows whose publication is strictly before cutoff, oldest first,
+	// and returns how many it deleted. A row not yet published is never deleted. A limit below 1 is
+	// repository.ErrInvalidPurgeLimit. It is one bounded batch: the caller loops.
+	PurgePublished(ctx context.Context, cutoff time.Time, limit int) (int, error)
+}
+
 // UnitOfWork runs fn as ONE atomic unit: every port call fn makes with the ctx it is handed commits together when
 // fn returns nil, or rolls back together (saved rows and appended events) when fn returns an error or panics. The
 // error fn returns is returned unchanged; a panic goes on to the caller after the rollback.
@@ -210,7 +218,7 @@ type IDGenerator interface {
 
 // EventSink is the outbox port: it takes the domain events an aggregate raised. The use cases call it inside the
 // unit of work, after the save succeeded, so the aggregate and its events commit or roll back together. The
-// adapter of a later change encodes the events as CloudEvents into the outbox table of the same transaction; this
+// Postgres adapter (OutboxWriter) encodes the events as CloudEvents into the outbox table of the same transaction; this
 // layer never writes to Kafka.
 type EventSink interface {
 	Append(ctx context.Context, events ...Event) error

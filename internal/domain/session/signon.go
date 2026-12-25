@@ -102,7 +102,7 @@ func SignOn(now time.Time, id shared.SessionID, f SignOnFacts) (*Session, Decisi
 	s.events = append(s.events, SignedOn{
 		SessionID: s.id, UnitID: s.unitID, Site: s.site, UnitCode: s.unitCode, TypeCode: s.typeCode, AssociateID: s.associate, StationID: s.station,
 		Capabilities: s.Capabilities(), Limits: s.limits, StartedAt: now, LicenceChecked: d.LicenceChecked, InspectionChecked: d.InspectionChecked,
-		UnitStatus: unitStatusAfterSignOn, Version: s.version,
+		UnitStatus: unitStatusAfterSignOn, Version: s.version, UnitVersion: f.Unit.Version(),
 	})
 	return s, d, nil
 }

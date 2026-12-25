@@ -24,7 +24,15 @@ func (s *Server) handleSignOn(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	v, err := s.Service.SignOn(r.Context(), usecases.SignOnInput{Site: site, UnitCode: code, AssociateID: req.AssociateID, StationID: req.StationID})
+	station := ""
+	if req.StationID != nil {
+		if *req.StationID == "" {
+			writeError(w, r, shared.ErrInvalidStationID)
+			return
+		}
+		station = *req.StationID
+	}
+	v, err := s.Service.SignOn(r.Context(), usecases.SignOnInput{Site: site, UnitCode: code, AssociateID: req.AssociateID, StationID: station})
 	if err != nil {
 		writeError(w, r, err)
 		return

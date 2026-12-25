@@ -34,7 +34,11 @@ type SignedOn struct {
 	InspectionChecked bool
 	// UnitStatus is the status of the unit after the command: IN_USE.
 	UnitStatus equipment.Status
-	Version    shared.Version
+	// Version is the version of the session: 1.
+	Version shared.Version
+	// UnitVersion is the version the unit has after the command that started the session, the one the unit's own
+	// event carries: events are keyed by the unit, and a consumer orders them by this number.
+	UnitVersion shared.Version
 }
 
 // EventName returns "SignedOn".
@@ -54,7 +58,11 @@ type SignedOff struct {
 	EndedAt    time.Time
 	Reason     Reason
 	UnitStatus equipment.Status
-	Version    shared.Version
+	// Version is the version of the session: 2.
+	Version shared.Version
+	// UnitVersion is the version the unit has after the command that ended the session, the one the unit's own event
+	// carries. It is zero for an end that touched no unit (Session.End).
+	UnitVersion shared.Version
 }
 
 // EventName returns "SignedOff".

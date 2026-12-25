@@ -16,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/claudioed/equipment-management/internal/testing/kafkatest"
 	"github.com/claudioed/equipment-management/internal/testing/pgtest"
 )
 
@@ -29,7 +30,11 @@ type booted struct {
 
 func boot(t *testing.T, dsn string, extra map[string]string) *booted {
 	t.Helper()
-	env := map[string]string{"DATABASE_URL": dsn, "HTTP_ADDR": "127.0.0.1:0", "SHUTDOWN_DRAIN_DELAY": "0s", "LOG_LEVEL": "error"}
+	// The broker is a real one in a container of its own, with the topic made explicitly: the service never creates it.
+	kafkatest.EnsureTopic(t, "warehouse.equipment-management.events")
+	env := map[string]string{
+		"DATABASE_URL": dsn, "KAFKA_BROKERS": strings.Join(kafkatest.Brokers(t), ","), "HTTP_ADDR": "127.0.0.1:0", "SHUTDOWN_DRAIN_DELAY": "0s", "LOG_LEVEL": "error",
+	}
 	for k, v := range extra {
 		env[k] = v
 	}

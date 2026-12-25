@@ -36,7 +36,7 @@ MUTATION_FULL_PKG  := ./internal/domain
 
 .DEFAULT_GOAL := help
 
-.PHONY: help build vet fmt fmt-check lint test coverage integration bdd contract arch-test mutation mutation-full vuln prop fuzz-smoke check check-all
+.PHONY: help build vet fmt fmt-check lint api-lint test coverage integration bdd contract arch-test mutation mutation-full vuln prop fuzz-smoke check check-all
 
 help:
 	@echo "equipment-management — local quality gate (targets mirror .github/workflows/ci.yml)"
@@ -47,6 +47,7 @@ help:
 	@echo "  fmt            gofmt -w . — format the tree in place"
 	@echo "  fmt-check      Fail if gofmt -l . is non-empty (the CI-style check)"
 	@echo "  lint           golangci-lint run ./... (pinned $(GOLANGCI_VERSION) in CI)"
+	@echo "  api-lint       spectral lint apis/openapi.yaml against the fleet REST guideline and apis/asyncapi.yaml against the fleet AsyncAPI ruleset (needs spectral on PATH or npm ci --prefix apis/tooling)"
 	@echo "  test           go test ./... -race — unit + httptest + bdd, no DB needed"
 	@echo "  coverage       CI coverage command + the $(COVERAGE_THRESHOLD)% gate"
 	@echo "  integration    go test -tags=integration ./... -race -count=1"
@@ -91,6 +92,16 @@ lint:
 		exit 1; \
 	fi
 	$(GOLANGCI_LINT) run ./...
+
+# The OpenAPI spec against the fleet REST guideline (.spectral/functions/restGuideline.js) and
+# spectral:oas, and the AsyncAPI spec against spectral:asyncapi (.spectral.asyncapi.yaml); the api-lint
+# CI job runs the same commands. Not in `check`: it needs Node.
+api-lint:
+	@if [ -x apis/tooling/node_modules/.bin/spectral ]; then s=apis/tooling/node_modules/.bin/spectral; \
+	elif command -v spectral >/dev/null 2>&1; then s=spectral; \
+	else echo "spectral is not installed: run 'npm ci --prefix apis/tooling'"; exit 1; fi; \
+	$$s lint apis/openapi.yaml --ruleset .spectral.yaml --fail-severity=warn && \
+	$$s lint apis/asyncapi.yaml --ruleset .spectral.asyncapi.yaml --fail-severity=warn
 
 test:
 	$(GO) test ./... -race

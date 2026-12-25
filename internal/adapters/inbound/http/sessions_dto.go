@@ -8,8 +8,8 @@ import (
 
 // signOnRequest is the body of POST .../sessions: who signs on (an opaque id) and, optionally, the station they work at.
 type signOnRequest struct {
-	AssociateID string `json:"associate_id"`
-	StationID   string `json:"station_id"`
+	AssociateID string  `json:"associate_id"`
+	StationID   *string `json:"station_id"` // nil when left out; a named but empty station is refused, never read as absent
 }
 
 // signOffRequest is the body of POST /equipment-sessions/{id}/sign-offs, which may be left out: OPERATOR is the default.

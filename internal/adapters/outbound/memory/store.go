@@ -137,7 +137,7 @@ func (s *Store) locked(ctx context.Context, f func()) {
 	f()
 }
 
-// Append implements ports.EventSink: it records the events in order. The outbox adapter of a later change encodes
+// Append implements ports.EventSink: it records the events in order. The outbox writer of the Postgres adapter encodes
 // them; the twin keeps the values so a test reads exactly what a use case handed over.
 func (s *Store) Append(ctx context.Context, evs ...ports.Event) error {
 	s.locked(ctx, func() { s.st.events = append(s.st.events, evs...) })

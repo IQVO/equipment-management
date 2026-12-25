@@ -5,16 +5,25 @@ paths:
   - "apis/asyncapi*"
 ---
 
-<!-- TEMPLATE (warehouse-harness-template v2): fill in every "FILL IN" for
-     THIS repo, or delete this file if the repo publishes/consumes no Kafka
-     events. The "CloudEvents 1.0 is MANDATORY" section is NOT a
-     placeholder: keep it verbatim, only substitute the per-repo values. -->
 # Cross-service integration events (Kafka)
 
-FILL IN: state whether this service PUBLISHES, CONSUMES, or both, and
-to/from which topic(s). Fleet naming: `warehouse.<context>.events`
-(integration) and `warehouse.<context>.analytics` (consumed only by this
-service's own analytics projector).
+This service **publishes** and consumes nothing: it writes to one topic, `warehouse.equipment-management.events` (the
+integration topic), through the transactional outbox (`outbox_events`, migration 0005) and the relay in `cmd/api`. There is
+no analytics topic and no consumer (ADR 0011). The decisions are in `docs/adr/0011-cloudevents-events-and-outbox.md`; the
+contract is `apis/asyncapi.yaml` (AsyncAPI 3.0.0, linted by `make api-lint`).
+
+- Domain events leave the use cases through `ports.EventSink`; the Postgres adapter is `postgres.OutboxWriter`, which
+  encodes every event first and inserts the rows on the transaction in the context. Never write to Kafka from a handler.
+- `internal/adapters/outbound/events` is the ONLY place that builds a message, and it builds it through the helper.
+  A domain event without an encoder fails a sensor; a new one needs an encoder, a schema and a message in the spec in the
+  same change, and a golden file.
+- Every unit-scoped event carries `version` and `unit_status`: the unit's version and status AFTER the command. The events of
+  one command carry the SAME version (the session events carry the unit's version too: `UnitVersion` on the domain event).
+  Key = subject = the unit id; the type code for `EquipmentTypeDefined`.
+- The relay (`postgres.OutboxRelay`) claims the unpublished rows with `FOR UPDATE SKIP LOCKED`, at most one row per key per
+  pass, sends each with acks from all in-sync replicas, parks a row at the attempt cap or at once for an undeliverable one,
+  and every composition root passes the cap explicitly (`TestOutboxRelaysPassAttemptCap`).
+- `KAFKA_BROKERS` is required at boot; `/readyz` stays Postgres only (the outbox absorbs a broker outage).
 
 ## Events: CloudEvents 1.0 is MANDATORY
 
@@ -47,8 +56,8 @@ not a preference — there is nothing to "choose" here:
   `dataschema=urn:warehouse:<repo>:<events|analytics>:<EventName>:v<N>`.
   No custom extension attributes without an ADR.
 - `type` = `com.warehouse.<subdomain>.<bounded-context>.<entity>.<EventName>`
-  (subdomain `wms` or `wes`; FILL IN this repo's exact prefix, e.g.
-  `com.warehouse.wes.order-management`). The SAME `type` names the
+  (subdomain `wms` or `wes`; this repo's prefix is
+  `com.warehouse.wms.equipment-management`). The SAME `type` names the
   occurrence on both the integration and the analytics topic; `dataschema`
   names the payload shape. Breaking payload change => new `.v2` type + new
   dataschema version, never mutate an existing one.
@@ -64,38 +73,31 @@ not a preference — there is nothing to "choose" here:
 
 Full standard, subdomain table and the fleet's cross-service type
 catalogue: warehouse-docs docs/strategic-design/event-standard-cloudevents.md.
-Record it in this repo as its own ADR "CloudEvents 1.0 as the mandatory
-event envelope" under docs/docs/adr/.
+This repo records it, with the outbox, in ADR 0011 (`docs/adr/0011-cloudevents-events-and-outbox.md`).
 
 ### Published types
 
-FILL IN: one row per published event, exact strings.
-
-| `type` | topic(s) | `subject` | `dataschema` |
+| `type` | topic | `subject` and Kafka key | `dataschema` |
 | --- | --- | --- | --- |
-| `com.warehouse.<sub>.<ctx>.<entity>.<EventName>` | `warehouse.<ctx>.events` | aggregate id | `urn:warehouse:<repo>:events:<EventName>:v1` |
+| `com.warehouse.wms.equipment-management.equipmenttype.EquipmentTypeDefined` | `warehouse.equipment-management.events` | the type code | `urn:warehouse:equipment-management:events:EquipmentTypeDefined:v1` |
+| `com.warehouse.wms.equipment-management.equipmentunit.EquipmentUnitRegistered` | `warehouse.equipment-management.events` | the unit id | `urn:warehouse:equipment-management:events:EquipmentUnitRegistered:v1` |
+| `com.warehouse.wms.equipment-management.equipmentunit.EquipmentAvailabilityChanged` | `warehouse.equipment-management.events` | the unit id | `urn:warehouse:equipment-management:events:EquipmentAvailabilityChanged:v1` |
+| `com.warehouse.wms.equipment-management.session.EquipmentSignedOn` | `warehouse.equipment-management.events` | the unit id | `urn:warehouse:equipment-management:events:EquipmentSignedOn:v1` |
+| `com.warehouse.wms.equipment-management.session.EquipmentSignedOff` | `warehouse.equipment-management.events` | the unit id | `urn:warehouse:equipment-management:events:EquipmentSignedOff:v1` |
+| `com.warehouse.wms.equipment-management.inspection.PreUseInspectionRecorded` | `warehouse.equipment-management.events` | the unit id | `urn:warehouse:equipment-management:events:PreUseInspectionRecorded:v1` |
+
+### What a consumer must do
+
+Dedupe by the CloudEvents `id`; keep the highest `version` per `unit_id` (per `type_code` for `EquipmentTypeDefined`) and never
+apply events by receive order; treat an equal `version` as a duplicate-safe fact (the events of one command share it). The
+text is in the `info.description` of the spec and in ADR 0011.
 
 ### Consumed types
 
-FILL IN: one row per consumed event — the EXACT `type` string from the
-producer's catalogue (byte-identical; see the cross-service catalogue on the
-Event Standard page).
-
-| `type` | topic | producer |
-| --- | --- | --- |
+None. The licence feed of ADR 0006 is a consumer that ships in its own change; this file lists its types then.
 
 ## Consumer group id
 
-If this service consumes Kafka: state where the consumer group id comes
-from. It MUST be env-configurable, never a hardcoded string literal --
-`internal/architecture/fitness_test.go`'s
-TestKafkaConsumerGroupNeverHardcodedInline enforces this (a real incident:
-wes-work-planning's hardcoded group id let a locally-run e2e-tests process
-silently collide with the live in-cluster Deployment's consumer group on
-the shared fleet Kafka broker).
-
-If this consumer replays from FirstOffset on every start to build an
-in-memory read model (rather than resuming from a committed offset), the
-group id must additionally be UNIQUE PER PROCESS INSTANCE (hostname+PID+
-timestamp), not just configurable -- see HARNESS.md's Kafka section for
-why a shared group breaks that pattern specifically.
+This service consumes no Kafka topic, so it has no group id. The change that adds the licence feed consumer states where
+its group id comes from: it must be an environment variable, never a literal
+(`TestKafkaConsumerGroupNeverHardcodedInline`).

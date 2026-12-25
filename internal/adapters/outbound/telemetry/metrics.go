@@ -11,8 +11,8 @@ import (
 )
 
 // Metrics owns a private Prometheus registry (the Go runtime and process collectors plus the HTTP request counters
-// the REST adapter reports into, the purge counter and the session sweep's counters and gauge) and serves it on GET
-// /metrics. The outbox and relay gauges join it with the events change.
+// the REST adapter reports into, the purge counter, the session sweep's counters and gauge and the outbox's counters) and serves it on GET
+// /metrics. The outbox backlog gauges join it through WatchOutbox, read at every scrape.
 type Metrics struct {
 	registry      *prometheus.Registry
 	requests      *prometheus.CounterVec
@@ -21,6 +21,12 @@ type Metrics struct {
 	sweepEnded    prometheus.Counter
 	sweepFailed   prometheus.Counter
 	activeSession prometheus.Gauge
+
+	outboxPublished   prometheus.Counter
+	outboxFailed      prometheus.Counter
+	outboxPurged      prometheus.Counter
+	relayPasses       prometheus.Counter
+	outboxPurgePasses prometheus.Counter
 }
 
 // NewMetrics builds the registry and registers every collector.
@@ -46,10 +52,25 @@ func NewMetrics() (*Metrics, error) {
 		activeSession: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "equipment_management_sessions_active", Help: "Sessions that are active after the last pass of the sweep, at every site.",
 		}),
+		outboxPublished: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "equipment_management_outbox_published_total", Help: "Outbox rows the relay published to Kafka.",
+		}),
+		outboxFailed: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "equipment_management_outbox_failed_total", Help: "Sends of an outbox row to Kafka that failed.",
+		}),
+		outboxPurged: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "equipment_management_outbox_purged_rows_total", Help: "Published outbox rows deleted by the retention purge.",
+		}),
+		relayPasses: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "equipment_management_outbox_relay_passes_total", Help: "Passes the outbox relay finished, empty or failed ones included: it moves while the loop is alive.",
+		}),
+		outboxPurgePasses: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "equipment_management_outbox_purge_passes_total", Help: "Passes the outbox retention purge finished, empty or failed ones included.",
+		}),
 	}
 	for _, c := range []prometheus.Collector{
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}), m.requests, m.durations, m.purged,
-		m.sweepEnded, m.sweepFailed, m.activeSession,
+		m.sweepEnded, m.sweepFailed, m.activeSession, m.outboxPublished, m.outboxFailed, m.outboxPurged, m.relayPasses, m.outboxPurgePasses,
 	} {
 		if err := m.registry.Register(c); err != nil {
 			return nil, err
@@ -80,3 +101,18 @@ func (m *Metrics) SessionsSwept(ended, failed int) {
 
 // ActiveSessions sets the gauge of the sessions that are active after a pass of the sweep.
 func (m *Metrics) ActiveSessions(n int) { m.activeSession.Set(float64(n)) }
+
+// OutboxPublished adds the rows the relay published in one pass.
+func (m *Metrics) OutboxPublished(n int) { m.outboxPublished.Add(float64(n)) }
+
+// OutboxFailed counts one failed send.
+func (m *Metrics) OutboxFailed() { m.outboxFailed.Inc() }
+
+// OutboxPurged adds the rows one retention-purge batch deleted.
+func (m *Metrics) OutboxPurged(n int) { m.outboxPurged.Add(float64(n)) }
+
+// OutboxRelayPass counts one finished relay pass.
+func (m *Metrics) OutboxRelayPass() { m.relayPasses.Inc() }
+
+// OutboxPurgePass counts one finished retention-purge pass.
+func (m *Metrics) OutboxPurgePass() { m.outboxPurgePasses.Inc() }
