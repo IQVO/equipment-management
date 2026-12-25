@@ -337,6 +337,79 @@ jobs:
         run: ./scripts/contract-test.sh
 
   # ============================================================
+  # CLASSIFICATION: PACKAGING (Helm chart)
+  # ============================================================
+  # Packaging validation: chart lint + the wiring test (every Service selects exactly one Deployment).
+  helm-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5
+        with:
+          version: v3.16.4
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.x"
+          check-latest: true
+      - uses: helm/chart-testing-action@720270857a28afd41e2426521a7801db09e9b510 # v2.9.0
+      - name: Run chart-testing (lint)
+        run: ct lint --charts charts/equipment-management --validate-maintainers=false --check-version-increment=false
+      - name: Chart wiring tests (each Service selects exactly one Deployment)
+        run: |
+          pip install --require-hashes -r .github/requirements/chart-tests.txt
+          python3 charts/equipment-management/tests/test_service_selectors.py
+
+  # Runs on EVERY push and PR (unlike helm-lint): the chart tests guard behaviour, not packaging: the env ConfigMap mounted via
+  # envFrom, every variable cmd/api reads rendered, the DSN only from a Secret, the hardening, the grace period, every Service
+  # selecting exactly one Deployment, the gateway config. Every charts/equipment-management/tests/*.sh and test_*.py runs here
+  # (repo_lint R9 fails a chart test no workflow runs). PyYAML is installed hash-pinned (Scorecard Pinned-Dependencies), and a
+  # test that prints SKIP fails the job: a selector test must never pass vacuously.
+  chart-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5
+        with:
+          version: v3.16.4
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+      - name: Install PyYAML (hash-pinned)
+        run: python3 -m pip install --require-hashes -r .github/requirements/chart-tests.txt
+      - name: Chart tests
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          tests=(charts/equipment-management/tests/*.sh charts/equipment-management/tests/test_*.py)
+          if [ "${#tests[@]}" -eq 0 ]; then
+            echo "::warning::no chart tests in charts/equipment-management/tests: add a render test asserting the envFrom mount and a Service selector test"
+            exit 0
+          fi
+          for t in "${tests[@]}"; do
+            echo "::group::$t"
+            status=0
+            case "$t" in
+              *.sh) out=$(bash "$t" 2>&1) || status=$? ;;
+              *) out=$(python3 "$t" 2>&1) || status=$? ;;
+            esac
+            echo "$out"
+            echo "::endgroup::"
+            if [ "$status" -ne 0 ]; then
+              echo "::error::$t failed"
+              exit "$status"
+            fi
+            if grep -q '^SKIP' <<<"$out"; then
+              echo "::error::$t printed SKIP: a chart test must not pass vacuously (is PyYAML or helm missing?)"
+              exit 1
+            fi
+          done
+
+  # ============================================================
   # CLASSIFICATION: LINTERS & STATIC ANALYSIS (architecture fitness)
   # ============================================================
   arch-test:
@@ -539,7 +612,7 @@ jobs:
   # ============================================================
   # One verdict over every job that guards a merge or a publish. The publish jobs depend on this
   # job alone, so a new sensor is added to `needs` here once and the publish gate follows.
-  # A job that did not run by design (spec-breaking and trivy-scan are PR-only)
+  # A job that did not run by design (helm-lint, spec-breaking and trivy-scan are PR-only)
   # counts as passed; a failed or cancelled one fails the gate with a line naming it. `if:
   # always()` is what makes the gate report instead of being skipped when a sensor is red.
   # The scheduled jobs (scheduled.yml) are not part of it: they report through `harness:red`.
@@ -553,6 +626,8 @@ jobs:
       - complexity
       - file-length
       - api-lint
+      - helm-lint
+      - chart-tests
       - test
       - bdd
       - integration
