@@ -1,0 +1,26 @@
+{{ .Chart.Name }} has been deployed.
+
+Release:   {{ .Release.Name }}
+Namespace: {{ .Release.Namespace }}
+
+Service:   {{ include "equipment-management.fullname" . }} ({{ .Values.service.type }}, port {{ .Values.service.port }})
+
+{{- if .Values.gatewayApi.enabled }}
+REST goes through the gateway: Gateway API HTTPRoute enabled, routed through the parentRefs and hosts configured in
+gatewayApi.*. There is no MCP or A2A route: this service has none.
+{{- else }}
+To reach it locally:
+  kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "equipment-management.fullname" . }} 8080:{{ .Values.service.port }}
+  curl http://localhost:8080/healthz
+{{- end }}
+
+One pod runs the REST API and, in the same process, the outbox relay (events leave through the transactional outbox), the purge
+loop and the session sweep. Postgres and Kafka are the only runtime ({{ .Values.kafka.brokers }}).
+
+BEFORE THE FIRST SYNC: the topic warehouse.equipment-management.events must exist. This chart and the service never create a
+topic, and a group consumer that starts before its topic exists is never assigned its partitions. The partition count is
+fixed: it is never changed without the fleet's scale-up procedure. See docs/operations/runbook.md in the service repository.
+
+Alerts are not part of this chart: the rules for the outbox (oldest unpublished age, parked rows, failed sends) are in
+docs/operations/alerts.md of the service repository, to be registered in the infrastructure repository. An unpublished
+sign-off leaves a station with the capabilities of a unit that is gone.

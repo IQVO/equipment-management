@@ -82,7 +82,7 @@ done
 tuned="$(render --set config.httpAddr=:9090 --set config.logLevel=debug --set config.shutdownDrainDelay=7s \
   --set config.idempotencyPurgeInterval=2h --set config.sessionSweepInterval=30s --set config.outboxRelayInterval=2s \
   --set config.outboxBatchSize=250 --set config.outboxMaxAttempts=0 --set config.outboxRetention=24h \
-  --set kafka.brokers=a:9092,b:9092 --set service.targetPort=9090 --set terminationGracePeriodSeconds=120 --show-only templates/configmap.yaml)"
+  --set 'kafka.brokers=a:9092\,b:9092' --set service.targetPort=9090 --set terminationGracePeriodSeconds=120 --show-only templates/configmap.yaml)"
 for kv in HTTP_ADDR=:9090 LOG_LEVEL=debug SHUTDOWN_DRAIN_DELAY=7s IDEMPOTENCY_PURGE_INTERVAL=2h SESSION_SWEEP_INTERVAL=30s \
   OUTBOX_RELAY_INTERVAL=2s OUTBOX_BATCH_SIZE=250 OUTBOX_MAX_ATTEMPTS=0 OUTBOX_RETENTION=24h KAFKA_BROKERS=a:9092,b:9092; do
   [[ "$(cm_value "$tuned" "${kv%%=*}")" == "${kv#*=}" ]] || fail "config value for ${kv%%=*} does not reach the ConfigMap (0 included: unlimited attempts)"
@@ -118,7 +118,7 @@ done
 kinds="$(render | grep -E '^kind:' | sort | uniq -c | sed -E 's/^ +//' | tr '\n' ';')"
 [[ "$kinds" == "1 kind: ConfigMap;1 kind: Deployment;1 kind: Secret;1 kind: Service;1 kind: ServiceAccount;" ]] \
   || fail "the default render must be exactly one ConfigMap, Deployment, Secret, Service and ServiceAccount, got: $kinds"
-[[ "$(grep -c 'command:' <<<"$api_deployment")" == "0" ]] || fail "the Deployment runs the image ENTRYPOINT (./api): it must not set a command"
+if grep -qE '^ +(command|args):' <<<"$api_deployment"; then fail "the Deployment runs the image ENTRYPOINT (./api): it must not set a command"; fi
 
 # --- observability --------------------------------------------------------------------------------------------------------
 [[ "$(env_value "$api_deployment" OTEL_SERVICE_NAME)" == "equipment-management" ]] || fail "OTEL_SERVICE_NAME must default to equipment-management"

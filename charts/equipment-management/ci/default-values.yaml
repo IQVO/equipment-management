@@ -1,0 +1,6 @@
+# Used by `helm lint` / `ct lint` (chart-testing): the chart refuses to render without the mandatory values of the real
+# runtime, a database source and the Kafka brokers. Dummy DSN, no password; nothing here is ever dialled.
+database:
+  url: "postgres://u@example.invalid:5432/db"
+kafka:
+  brokers: "kafka.example.invalid:9092"

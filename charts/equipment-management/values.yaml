@@ -1,0 +1,202 @@
+# Default values for equipment-management.
+#
+# One image, one binary: /app/api (the image ENTRYPOINT) serves the REST API and runs, in the same process, the
+# transactional-outbox relay, the purge loop (idempotency answers and published outbox rows) and the session sweep. There
+# is exactly one Deployment: no relay Deployment, no CronJob, no consumer, no MCP server and no A2A agent.
+#
+# The chart is rendered and tested locally; nothing here is applied to a cluster by this repository. warehouse-infra
+# supplies the image, the resources, the database Secret and the platform values (brokers, gateway, collector).
+
+# One pod. The relay is written for one pod; two would still be correct (ADR 0011 decision 12: FOR UPDATE SKIP LOCKED and the
+# per-key claim gate), but the design runs one.
+replicaCount: 1
+
+# The image is NEVER pulled from a registry in a local cluster: it is built from the local checkout and side-loaded
+# (warehouse-infra overrides repository and tag). `pullPolicy: IfNotPresent` is required there.
+image:
+  repository: warehouse/equipment-management
+  pullPolicy: IfNotPresent
+  tag: "local"
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+podLabels: {}
+
+# Hardening: non-root, a read-only root filesystem (the service writes nothing to disk; the migrations are embedded in the
+# binary and the logs go to stdout), no privilege escalation, every capability dropped, the runtime's default seccomp profile.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+# `targetPort` is the port of config.httpAddr: keep the two in step.
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 8080
+
+# REST goes through Kong (the fleet's REST gateway). This service has no MCP server and no A2A agent, so the chart has no
+# route to the Agent Router, and assets are not served by Kong. Additive and off by default; warehouse-infra turns it on and
+# supplies the Gateway parentRefs (helm-values/_platform.yaml) and the path.
+gatewayApi:
+  enabled: false
+  parentRefs:
+    - name: ""
+      namespace: ""
+      sectionName: "http"
+  hosts:
+    - path: /
+      pathType: PathPrefix
+  stripPath: true
+
+# Kong plugins rendered by THIS chart (kong-plugins.yaml) and attached to the HTTPRoute above through the
+# konghq.com/plugins annotation (fleet decision: Kong configuration belongs to the application charts). Off by default;
+# warehouse-infra switches them on. NO auth plugin here, ever. The CORS plugin allows the floor client's Idempotency-Key
+# header, from one exact origin.
+kongPlugins:
+  cors:
+    enabled: false
+    origin: "http://localhost"
+  prometheus:
+    enabled: false
+  opentelemetry:
+    enabled: false
+    tracesEndpoint: "http://otel-collector.observability.svc.cluster.local:4318/v1/traces"
+
+resources:
+  limits:
+    cpu: 500m
+    memory: 256Mi
+  requests:
+    cpu: 100m
+    memory: 128Mi
+
+# HorizontalPodAutoscaler (autoscaling/v2), off by default so nothing changes the replica count silently. When on, the
+# Deployment omits replicas and the HPA owns them. The service is correct with two pods (every pod would run the relay, the
+# purge and the sweep; the claims skip locked rows and the sweep ends a session through the same guarded use case) but the
+# design runs one and it has not been load-tested with more, hence a ceiling of two.
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 2
+  targetCPUUtilizationPercentage: 70
+
+# Environment read by cmd/api (cmd/api/config.go). Every key maps 1:1 to one variable, with the binary's own default, and is
+# rendered into the chart ConfigMap that the Deployment mounts with envFrom (the checksum/config annotation rolls the pod when
+# one changes). The DSNs live in a Secret, never here. The binary has no mode switch.
+config:
+  httpAddr: ":8080"                    # HTTP_ADDR
+  logLevel: "info"                     # LOG_LEVEL: debug | info | warn (or warning) | error
+  # SHUTDOWN_DRAIN_DELAY: wait after /readyz flips to 503 before the HTTP drain (0s to 5m). The chart reads it to size the grace
+  # period (terminationGracePeriodSeconds, below) and refuses a value the binary refuses.
+  shutdownDrainDelay: "5s"
+  idempotencyPurgeInterval: "1h"       # IDEMPOTENCY_PURGE_INTERVAL: above 0, up to 24h; paces BOTH purges (answers, then outbox rows)
+  sessionSweepInterval: "1m"           # SESSION_SWEEP_INTERVAL: 10s to 1h; how often sessions past their site's cap are ended
+  # The outbox relay (ADR 0011).
+  outboxRelayInterval: "500ms"         # OUTBOX_RELAY_INTERVAL: wait after a pass that found nothing (above 0, up to 1m)
+  outboxBatchSize: 100                 # OUTBOX_BATCH_SIZE: rows one pass claims (1 to 1000); also the crash-replay bound
+  # OUTBOX_MAX_ATTEMPTS: failed sends before a row is parked (no longer claimed, logged at ERROR, kept with its last_error until
+  # an operator re-arms it: docs/operations/runbook.md). 0 = unlimited, nothing is ever parked.
+  outboxMaxAttempts: 20
+  outboxRetention: "168h"              # OUTBOX_RETENTION: how long a PUBLISHED row is kept (up to 8760h); unpublished rows are never purged
+
+# The chart refuses to render unless database.url or database.existingSecret is set (templates/_helpers.tpl). Postgres is the
+# only runtime: cmd/api has no in-memory mode and exits at boot without DATABASE_URL.
+database:
+  url: ""
+  existingSecret: ""
+  existingSecretKey: "DATABASE_URL"
+  # Key, in the same Secret, of a DIRECT (non-pooled, session-mode) connection string used ONLY for the boot migrations
+  # (golang-migrate takes a session-scoped advisory lock that a transaction pooler cannot honour); the runtime pool always
+  # uses existingSecretKey. `optional: true` on the rendered secretKeyRef: a Secret without the key still starts the pod, and
+  # the binary falls back to DATABASE_URL. "" = MIGRATIONS_DATABASE_URL is not rendered.
+  migrationsExistingSecretKey: "MIGRATIONS_DATABASE_URL"
+
+# Kafka is the only runtime: KAFKA_BROKERS is MANDATORY (the binary exits at boot without it; the outbox relay publishes to it).
+# The chart refuses to render without kafka.brokers (comma-separated; warehouse-infra supplies it from _platform.yaml): there is
+# no default broker that would boot "healthy" with nothing to publish to. `enabled` is kept ONLY so values written for the
+# sibling charts still render: it may be true, never false. No SASL or TLS variable is read.
+#
+# TOPIC PREREQUISITE: the only topic this service writes, warehouse.equipment-management.events, must exist BEFORE the first
+# sync. The chart and the service never create a topic: a group consumer that starts before its topic exists is never assigned
+# its partitions (docs/operations/runbook.md has the command; the partition count is fixed, never changed without the fleet's
+# scale-up procedure).
+kafka:
+  brokers: ""
+
+# deployment.environment.name on every span, metric and log (ENVIRONMENT). Set per cluster (local / staging / production).
+environment: "local"
+
+# service.version (SERVICE_VERSION). Empty = image.tag, then the chart appVersion.
+serviceVersion: ""
+
+# OpenTelemetry traces and metrics over OTLP/gRPC to a Collector. Export never blocks: a Collector that is down costs
+# telemetry, nothing else. enabled=false renders neither OTEL_EXPORTER_OTLP_ENDPOINT nor OTEL_SERVICE_NAME and the binary keeps
+# its defaults. ENVIRONMENT, SERVICE_VERSION, OTEL_* belong to the chart: extraEnv refuses them.
+otel:
+  enabled: true
+  endpoint: "otel-collector.observability.svc.cluster.local:4317"
+  serviceName: "equipment-management"
+
+# Extra env vars appended to the container as a raw list. The chart refuses a variable it renders itself (a second definition
+# has an undefined winner) and any name that ends in MODE or selects a publisher: the service has no such switch.
+extraEnv: []
+
+# The Postgres dial at boot (migrations, pool) retries a bounded time; periodSeconds * failureThreshold gives the startup
+# budget before the kubelet gives up. Once the startup probe succeeds, liveness takes over; readiness reads /readyz, which is
+# Postgres only (a broker outage fills the outbox, it does not take the API out of service) and flips to 503 first on SIGTERM.
+startupProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  periodSeconds: 2
+  failureThreshold: 30
+
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 10
+
+readinessProbe:
+  httpGet:
+    path: /readyz
+    port: http
+  initialDelaySeconds: 3
+  periodSeconds: 5
+
+# Room for the graceful shutdown of cmd/api, which is SEQUENTIAL. The chart refuses a value that is not GREATER than
+#
+#   config.shutdownDrainDelay   wait after /readyz flips (default 5 s, at most 5 m)
+#   + 10 s   the HTTP drain (drainTimeout in cmd/api/main.go)
+#   + 15 s   the outbox relay stops: it finishes the send in flight (kafka SendTimeout)
+#   + 10 s   the purge loop stops after its pass in flight (one statement, StatementTimeout)
+#   + 10 s   the session sweep stops after its pass in flight (one statement, StatementTimeout)
+#   + 5 s    the telemetry flush
+#
+# which is 55 s at the default drain delay of 5 s (drain delay + 50 s). A shorter grace period SIGKILLs the pod while the relay's
+# send is in flight: the row may be published but not marked, and is republished with the SAME event id on the next start
+# (at-least-once, consumers dedupe by id). 75 clears every drain delay up to 24 s; raise it together with config.shutdownDrainDelay.
+terminationGracePeriodSeconds: 75
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
