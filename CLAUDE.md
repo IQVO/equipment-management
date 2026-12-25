@@ -23,7 +23,7 @@ Richest aggregate: `Unit` (package `equipment`). Binaries: the API (cmd/api) now
    (`.claude/rules/fleet/agent-authority.md`).
 4. **No outbound calls to sibling contexts without an ADR.** Cross-context data arrives as events kept in
    local copies (`.claude/rules/fleet/context-boundaries.md`).
-5. **An ADR comes first** for a new cross-context contract or any auth. Repo-specific rules (ADR 0001 to 0010):
+5. **An ADR comes first** for a new cross-context contract or any auth. Repo-specific rules (ADR 0001 to 0011):
    associates are opaque ids, no names, contact data, free text or photos, reasons are codes; every type
    grants `equip:<type code>` and no other type's `equip:` capability; `out_of_service` exists exactly while a
    unit is OUT_OF_SERVICE; every unit event carries the unit's version and its status AFTER the command.
@@ -40,12 +40,12 @@ Richest aggregate: `Unit` (package `equipment`). Binaries: the API (cmd/api) now
    adapter takes row locks in that order and refuses any other (`postgres.ErrLockOrder`); a sign-on holds
    the licence row for share; checklist versions and inspections are append-only in the database and a
    shipped migration is never edited (ADR 0008). Every POST and PUT needs an `Idempotency-Key` and every
-   problem slug declares its replay class in `apis/openapi.yaml` (ADR 0009).
+   problem slug declares its replay class in `apis/openapi.yaml` (ADR 0009). Every event of one command carries
+   the unit's version after the command; consumers keep the highest `version` per `unit_id` (ADR 0011).
 6. **Events: CloudEvents 1.0 is MANDATORY** on every Kafka message produced or consumed (structured mode,
    no flat envelope, no dual-write, no dual-read, no envelope toggle; `TestNoEventEnvelopeToggleOrFlatEnvelope`).
    Build and decode ONLY through the generated CloudEvents helper package (from
-   `templates/cloudevents/cloudevents.go.tmpl`; it arrives with the events work and nothing publishes before
-   it); `type` is
+   `templates/cloudevents/cloudevents.go.tmpl`, in `internal/adapters/kafka/cloudevents`); `type` is
    `com.warehouse.wms.equipment-management.<entity>.<EventName>`, with `source` and
    `dataschema` exactly as that helper builds them. A breaking payload change is a new `.v2` type, never a
    mutation. Consumers dispatch on the FULL `type`, dedupe on `id`, and skip/DLQ (never crash on) anything
@@ -70,9 +70,10 @@ make mutation     # gremlins on the richest aggregate (thresholds in .gremlins.y
 make guide-lint   # these guides: skills load, references resolve, context budget
 make harness-test # unit-test the agent hooks
 make contract     # Schemathesis over apis/openapi.yaml (needs DATABASE_URL and st)
+make api-lint     # spectral over apis/openapi.yaml and apis/asyncapi.yaml
 ```
 
-The API serves the REST surface for equipment types and units, checklist templates, inspections, sessions and site policy (`apis/openapi.yaml`, `docs/adr/0009-rest-surface.md`, `docs/adr/0010-rest-surface-checklists-inspections-sessions-policy.md`) over Postgres and runs the session sweep every `SESSION_SWEEP_INTERVAL`: `DATABASE_URL` is required (no in-memory mode), the variables are listed in `cmd/api/main.go`; the Kafka settings and the outbox arrive with the events change.
+The API serves the REST surface for equipment types and units, checklist templates, inspections, sessions and site policy (`apis/openapi.yaml`, `docs/adr/0009-rest-surface.md`, `docs/adr/0010-rest-surface-checklists-inspections-sessions-policy.md`) over Postgres and runs the session sweep every `SESSION_SWEEP_INTERVAL`: `DATABASE_URL` is required (no in-memory mode), the variables are listed in `cmd/api/main.go`. It publishes the six events of `apis/asyncapi.yaml` through the outbox relay (`KAFKA_BROKERS` is required; `docs/adr/0011-cloudevents-events-and-outbox.md`).
 
 ## Where things are written down (read before editing the matching area)
 
