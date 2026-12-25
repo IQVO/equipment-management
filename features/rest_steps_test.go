@@ -26,6 +26,8 @@ type restApp struct {
 	handler http.Handler
 	advance func(time.Duration)
 	sweep   func(context.Context) (views.SweepView, error)
+	// published is every event the commands published so far, in order.
+	published func() ([]publishedEvent, error)
 }
 
 // restBackend builds the app a REST scenario talks to. The default is the real router over the in-memory twin; the
@@ -45,6 +47,8 @@ func twinApp() restApp {
 		handler: inboundhttp.NewRouter(&inboundhttp.Server{Service: svc, Idempotency: s.Idempotency(), UoW: s, Now: clock.Now}),
 		advance: clock.Advance,
 		sweep:   housekeeping.NewSessionSweeper(svc, nil).Pass,
+		// The twin keeps the domain events the use cases appended; they are published as the outbox writer encodes them.
+		published: func() ([]publishedEvent, error) { return encodedEvents(s.Appended()) },
 	}
 }
 
@@ -64,6 +68,9 @@ type restWorld struct {
 	keys    int
 	// vars are the values a scenario remembered from an answer; {name} in a later path or body is replaced by them.
 	vars map[string]string
+	// looked is how many published events the last look had seen, and lastLook the ones it found.
+	looked   int
+	lastLook []publishedEvent
 	// swept is what the last pass of the session sweep did.
 	swept views.SweepView
 	// again is the last request a When step made, so "the same request again" and "the next page" can build on it.
@@ -124,6 +131,7 @@ func registerRestSteps(sc *godog.ScenarioContext, r *restWorld) {
 	registerRestThen(sc, r)
 	registerRestLists(sc, r)
 	registerRestScenarioSteps(sc, r)
+	registerRestEventSteps(sc, r)
 }
 
 func registerRestSetup(sc *godog.ScenarioContext, r *restWorld) {
