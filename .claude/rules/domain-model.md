@@ -21,8 +21,9 @@
   vocabulary owner (ADR 0012): the access class is upper case, `[A-Z][A-Z_]{0,39}` (`FLOOR`, `STEP`, `LIFT_LOW`,
   `LIFT_HIGH`, `VNA` today; a pattern, so a class the owner adds needs no release), and `hu:` and `equip:` take
   `[a-z0-9-]{1,40}`. The vocabulary belongs to process-path-management; this context grants `equip:<type code>` for
-  every type and checks only the shape. The same pattern is in the REST `Capability` schema and the `capabilities` of
-  `EquipmentTypeDefined` and `EquipmentSignedOn`.
+  every type and checks only the shape. The same pattern is in the REST `Capability` schema; the `capabilities` of
+  `EquipmentTypeDefined` and `EquipmentSignedOn` state it in words and pin no pattern (ADR 0012, decision 5): never add
+  one, the breaking-change check refuses it.
 - **TypeCode** `^[a-z0-9][a-z0-9-]{0,39}$`. **UnitCode** `^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$`, unique within a site.
   **TemplateID** has the shape of a type code.
 - **SiteCode**, **AssociateID**, **StationID**, **QualificationName**: trimmed opaque tokens of 1 to 64 (qualification

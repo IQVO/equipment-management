@@ -1,5 +1,5 @@
 // Package capabilitycases lists capabilities the grammar accepts and refuses, so the tests that compare a published
-// pattern (the REST and the event spec) with the domain rule use one list.
+// pattern (the REST spec) with the domain rule use one list.
 package capabilitycases
 
 import "strings"
