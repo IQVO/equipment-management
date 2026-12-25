@@ -92,6 +92,7 @@ func TestEveryRefusalOfSigningOn(t *testing.T) {
 		{"an associate with a control character", "/sites/WH1/equipment-units/RT-01/sessions", `{"associate_id":"A\u00071"}`, 422, "invalid-associate-id"},
 		{"a station with a control character", "/sites/WH1/equipment-units/RT-01/sessions", `{"associate_id":"A-1","station_id":"PACK\u000704"}`, 422, "invalid-station-id"},
 		{"an empty station (named but empty is not absent)", "/sites/WH1/equipment-units/RT-01/sessions", `{"associate_id":"A-1","station_id":""}`, 422, "invalid-station-id"},
+		{"a null station (named but null is not absent)", "/sites/WH1/equipment-units/RT-01/sessions", `{"associate_id":"A-1","station_id":null}`, 422, "invalid-station-id"},
 		{"a member the schema does not name", "/sites/WH1/equipment-units/RT-01/sessions", `{"associate_id":"A-1","name":"Ana"}`, 400, "malformed-request-body"},
 		{"a bad unit code", "/sites/WH1/equipment-units/-bad/sessions", `{"associate_id":"A-1"}`, 400, "invalid-path-parameter"},
 		{"a bad site", "/sites/%20WH1/equipment-units/RT-01/sessions", `{"associate_id":"A-1"}`, 400, "invalid-path-parameter"},

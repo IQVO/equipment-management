@@ -1,6 +1,7 @@
 package http
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/claudioed/equipment-management/internal/application/views"
@@ -8,8 +9,25 @@ import (
 
 // signOnRequest is the body of POST .../sessions: who signs on (an opaque id) and, optionally, the station they work at.
 type signOnRequest struct {
-	AssociateID string  `json:"associate_id"`
-	StationID   *string `json:"station_id"` // nil when left out; a named but empty station is refused, never read as absent
+	AssociateID string      `json:"associate_id"`
+	StationID   namedString `json:"station_id"` // Named is false when left out; named but empty or null is refused, never read as absent
+}
+
+// namedString is an optional string member that tells "left out" from "named": a JSON null counts as named and empty,
+// so the schema's "string, 1 to 64 bytes" is enforced and null is not a second way to say "no station".
+type namedString struct {
+	Named bool
+	Value string
+}
+
+// UnmarshalJSON is called for a member that is present, null included (encoding/json skips it for a member left out).
+func (n *namedString) UnmarshalJSON(b []byte) error {
+	n.Named = true
+	if string(b) == "null" {
+		n.Value = ""
+		return nil
+	}
+	return json.Unmarshal(b, &n.Value)
 }
 
 // signOffRequest is the body of POST /equipment-sessions/{id}/sign-offs, which may be left out: OPERATOR is the default.
