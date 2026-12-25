@@ -170,7 +170,10 @@ locks, and nothing takes a lock after them.
 21. **AsyncAPI 3.0.** `apis/asyncapi.yaml` declares the one channel, one send operation, the six messages with their schemas
     and golden-equal examples, `EventHeaders`, and the Kafka key on each message. The schemas stay open to additive fields
     (no `additionalProperties: false`). Every message carries `x-no-consumer-reason` until a consumer pins the spec
-    (fulfillment-execution is the intended consumer of the unit and session events, ADR 0006 decision 12). `make api-lint`
+    (fulfillment-execution is the intended consumer of the unit and session events, ADR 0006 decision 12). Changed
+    because fulfillment-execution now consumes `EquipmentSignedOn`, `EquipmentSignedOff` and `EquipmentAvailabilityChanged`
+    (its ADR 0074): those three no longer carry the extension, and `EquipmentUnitRegistered` states that it is not consumed
+    because sign-on carries the capability snapshot. `make api-lint`
     and a CI job lint it with `.spectral.asyncapi.yaml`; the `spec-breaking` job diffs it from the next change on. The
     producer contract is tested: every event the use cases raise, encoded, is validated against the schemas; the examples
     equal the golden envelopes; the spec lists exactly the events the domain declares and the encoder encodes; every key
