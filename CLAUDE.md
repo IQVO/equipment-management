@@ -69,11 +69,14 @@ make integration  # real Postgres/Kafka via testcontainers (needs Docker)
 make mutation     # gremlins on the richest aggregate (thresholds in .gremlins.yaml, measured first)
 make guide-lint   # these guides: skills load, references resolve, context budget
 make harness-test # unit-test the agent hooks
+bash charts/equipment-management/tests/render_test.sh   # chart render assertions (needs helm); also python3 charts/equipment-management/tests/test_service_selectors.py and test_kong_config.py (need PyYAML)
 make contract     # Schemathesis over apis/openapi.yaml (needs DATABASE_URL and st)
 make api-lint     # spectral over apis/openapi.yaml and apis/asyncapi.yaml
 ```
 
 The API serves the REST surface for equipment types and units, checklist templates, inspections, sessions and site policy (`apis/openapi.yaml`, `docs/adr/0009-rest-surface.md`, `docs/adr/0010-rest-surface-checklists-inspections-sessions-policy.md`) over Postgres and runs the session sweep every `SESSION_SWEEP_INTERVAL`: `DATABASE_URL` is required (no in-memory mode), the variables are listed in `cmd/api/main.go`. It publishes the six events of `apis/asyncapi.yaml` through the outbox relay (`KAFKA_BROKERS` is required; `docs/adr/0011-cloudevents-events-and-outbox.md`).
+
+The chart `charts/equipment-management/` renders one Deployment; every variable `cmd/api` reads must be rendered by it (`tests/render_test.sh` derives the list from the Go sources), and `terminationGracePeriodSeconds` must exceed the sum of the shutdown bounds (`charts/equipment-management/templates/_helpers.tpl`). Alert rules and the runbook are in `docs/operations/`.
 
 ## Where things are written down (read before editing the matching area)
 
@@ -85,6 +88,7 @@ The API serves the REST surface for equipment types and units, checklist templat
 - `HARNESS.md`: what each sensor runs and why. `INCIDENTS.md`: the fleet incident log (template-managed,
   byte-identical in every repo; add a row in warehouse-harness-template first).
   `.claude/memory/MEMORY.md`: this repo's own durable heuristics.
+- `docs/operations/alerts.md` and `docs/operations/runbook.md`: the outbox alert rules, the topic prerequisite and the parked-row re-arm steps.
 - `docs/before-first-release.md`: packaging checklist to finish before the first develop -> main release.
   ADRs go in docs/adr once the first decision is written.
 
