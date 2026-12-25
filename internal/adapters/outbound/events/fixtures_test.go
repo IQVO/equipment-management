@@ -103,7 +103,7 @@ func newScenario(t *testing.T) *scenario {
 	}))
 	s.take(w.step(func(ctx context.Context) {
 		_, err := w.svc.DefineType(ctx, usecases.TypeInput{
-			Code: "reach-truck", Name: "Reach truck", Class: "POWERED_TRUCK", Capabilities: []string{"hu:pallet", "access:lift-high"},
+			Code: "reach-truck", Name: "Reach truck", Class: "POWERED_TRUCK", Capabilities: []string{"hu:pallet", "access:LIFT_HIGH"},
 			MaxLoadKg: 1600, MaxLiftHeightDm: 95, Positions: 2, LicenceQualification: "reach-truck-licence", RequiresPreUseCheck: true,
 			ChecklistTemplateID: "reach-truck-daily", ChecklistTemplateVersion: 1,
 		})

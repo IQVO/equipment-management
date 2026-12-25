@@ -10,7 +10,7 @@ import (
 // FuzzDefineType feeds the free-form fields of a definition. The contract: never panic; an accepted
 // definition satisfies the model's invariants and restores from its own snapshot.
 func FuzzDefineType(f *testing.F) {
-	f.Add("reach-truck", "Reach truck", "access:lift-high", "reach-truck", 1600, 105, 1, "pre-use", 1)
+	f.Add("reach-truck", "Reach truck", "access:LIFT_HIGH", "reach-truck", 1600, 105, 1, "pre-use", 1)
 	f.Add("", "", "", "", 0, 0, 0, "", 0)
 	f.Add("a", " \x00 ", "equip:b", "\xff", -1, 301, 65, "A", -1)
 	f.Fuzz(func(t *testing.T, code, name, capability, licence string, load, lift, positions int, template string, version int) {

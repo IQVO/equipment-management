@@ -124,7 +124,7 @@ func FuzzNewTemplateID(f *testing.F) {
 }
 
 func FuzzNewCapability(f *testing.F) {
-	for _, s := range []string{"access:lift-low", "hu:pallet", "equip:reach-truck", "", "access:", "skill:pick", "access:A", "access:a\n", "\xff"} {
+	for _, s := range []string{"access:LIFT_LOW", "hu:pallet", "equip:reach-truck", "", "access:", "skill:pick", "access:A", "access:a\n", "\xff"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {

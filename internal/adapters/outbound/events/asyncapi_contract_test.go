@@ -55,16 +55,18 @@ func TestTheAsyncAPISchemasRefuseABrokenPayload(t *testing.T) {
 		return v
 	}
 	for name, v := range map[string]any{
-		"no unit id":      mutate(func(_, d map[string]any) { delete(d, "unit_id") }),
-		"version as text": mutate(func(_, d map[string]any) { d["version"] = "3" }),
-		"version zero":    mutate(func(_, d map[string]any) { d["version"] = 0 }),
-		"unknown status":  mutate(func(_, d map[string]any) { d["unit_status"] = "BROKEN" }),
-		"bad capability":  mutate(func(_, d map[string]any) { d["capabilities"] = []any{"lift-high"} }),
-		"no capabilities": mutate(func(_, d map[string]any) { delete(d, "capabilities") }),
-		"foreign type":    mutate(func(e, _ map[string]any) { e["type"] = "com.warehouse.wms.equipment-management.session.Other" }),
-		"foreign source":  mutate(func(e, _ map[string]any) { e["source"] = "/warehouse/other" }),
-		"version 1.1":     mutate(func(e, _ map[string]any) { e["specversion"] = "1.1" }),
-		"no subject":      mutate(func(e, _ map[string]any) { delete(e, "subject") }),
+		"no unit id":              mutate(func(_, d map[string]any) { delete(d, "unit_id") }),
+		"version as text":         mutate(func(_, d map[string]any) { d["version"] = "3" }),
+		"version zero":            mutate(func(_, d map[string]any) { d["version"] = 0 }),
+		"unknown status":          mutate(func(_, d map[string]any) { d["unit_status"] = "BROKEN" }),
+		"bad capability":          mutate(func(_, d map[string]any) { d["capabilities"] = []any{"lift-high"} }),
+		"lower-case access class": mutate(func(_, d map[string]any) { d["capabilities"] = []any{"access:lift-high"} }),
+		"upper-case hu":           mutate(func(_, d map[string]any) { d["capabilities"] = []any{"access:LIFT_HIGH", "hu:PALLET"} }),
+		"no capabilities":         mutate(func(_, d map[string]any) { delete(d, "capabilities") }),
+		"foreign type":            mutate(func(e, _ map[string]any) { e["type"] = "com.warehouse.wms.equipment-management.session.Other" }),
+		"foreign source":          mutate(func(e, _ map[string]any) { e["source"] = "/warehouse/other" }),
+		"version 1.1":             mutate(func(e, _ map[string]any) { e["specversion"] = "1.1" }),
+		"no subject":              mutate(func(e, _ map[string]any) { delete(e, "subject") }),
 		"foreign schema": mutate(func(e, _ map[string]any) {
 			e["dataschema"] = "urn:warehouse:equipment-management:events:EquipmentSignedOn:v2"
 		}),

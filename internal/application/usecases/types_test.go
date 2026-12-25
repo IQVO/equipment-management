@@ -23,7 +23,7 @@ func TestDefineTypeStoresItAndRaisesTypeDefined(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := views.TypeView{
-		Code: "reach-truck", Name: "Reach truck", Class: "POWERED_TRUCK", Capabilities: []string{"access:lift-high", "equip:reach-truck", "hu:pallet"},
+		Code: "reach-truck", Name: "Reach truck", Class: "POWERED_TRUCK", Capabilities: []string{"access:LIFT_HIGH", "equip:reach-truck", "hu:pallet"},
 		Limits:               views.LimitsView{MaxLoadKg: 1600, MaxLiftHeightDm: 105, Positions: 1},
 		LicenceQualification: "reach-truck", RequiresPreUseCheck: true, ChecklistTemplateID: "pre-use", ChecklistTemplateVersion: 1, Version: 1,
 	}

@@ -286,7 +286,7 @@ func TestConcurrentUpdateReleasesTheKeySoTheRetryExecutes(t *testing.T) {
 func TestNoChangeReleasesTheKeySoTheRetryAfterAnotherChangeSucceeds(t *testing.T) {
 	f := newFixture(t)
 	f.defineJack()
-	same := `{"name":"Pallet jack","class":"MOBILE_AID","capabilities":["hu:pallet","access:floor"],"limits":{"max_load_kg":2000,"positions":2},"version":1}`
+	same := `{"name":"Pallet jack","class":"MOBILE_AID","capabilities":["hu:pallet","access:FLOOR"],"limits":{"max_load_kg":2000,"positions":2},"version":1}`
 	first := f.withKey("PUT", "/equipment-types/pallet-jack", same, "same")
 	if first.status != 409 || first.slug(t) != "no-change" {
 		t.Fatalf("first = %d %s", first.status, first.body)

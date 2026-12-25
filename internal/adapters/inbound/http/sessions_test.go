@@ -22,7 +22,7 @@ func TestSigningOnStartsASessionAndAnswers201Then200(t *testing.T) {
 		"session_id": id, "unit_id": memory.SeqUnitID(1).String(), "site": "WH1", "unit_code": "RT-01", "type_code": "reach-truck",
 		"associate_id": "A-1", "station_id": "PACK-04", "status": "ACTIVE", "started_at": "2026-12-20T12:00:00Z", "version": float64(1),
 	})
-	if caps := m["capabilities"].([]any); len(caps) != 2 || caps[0] != "access:lift-high" || caps[1] != "equip:reach-truck" {
+	if caps := m["capabilities"].([]any); len(caps) != 2 || caps[0] != "access:LIFT_HIGH" || caps[1] != "equip:reach-truck" {
 		t.Errorf("capabilities = %v", caps)
 	}
 	// The session snapshots the two limits a consumer needs; the lift height stays with the type.

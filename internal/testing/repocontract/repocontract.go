@@ -95,7 +95,7 @@ func truck(t *testing.T, code string) *equipment.Type {
 	t.Helper()
 	ty, err := equipment.DefineType(created, equipment.TypeDefinition{
 		Code: shared.TypeCode(code), Name: "Truck " + code, Class: equipment.ClassPoweredTruck,
-		Capabilities: []shared.Capability{"access:lift-high", "hu:pallet"}, Limits: equipment.Limits{MaxLoadKg: 1600, MaxLiftHeightDm: 105, Positions: 2},
+		Capabilities: []shared.Capability{"access:LIFT_HIGH", "hu:pallet"}, Limits: equipment.Limits{MaxLoadKg: 1600, MaxLiftHeightDm: 105, Positions: 2},
 		Licence: "reach-truck", RequiresPreUseCheck: true, Checklist: equipment.Checklist{TemplateID: "pre-use-reach", Version: 2},
 	})
 	must(t, err)

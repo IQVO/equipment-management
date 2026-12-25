@@ -155,9 +155,15 @@ func codeParsers() []codeParser {
 			parse:   func(s string) (string, error) { v, err := shared.NewCapability(s); return v.String(), err },
 			valid:   func(s string) bool { return shared.Capability(s).Valid() },
 			errWant: shared.ErrInvalidCapability,
-			good:    []string{"access:lift-low", "hu:pallet", "equip:reach-truck", "access:-", "hu:a", "equip:" + strings.Repeat("a", 40), "access:0-9"},
-			bad: []string{"", "access", "access:", ":a", "pallet", "skill:pick", "Access:a", "access:A", "access:a_b", "access:a.b", "access:a b",
-				"access :a", " access:a", "access:a ", "access:a\n", "access:a:b", "access::a", "equip:" + strings.Repeat("a", 41), "access:a\xff", "access:\u00e9"},
+			good: []string{"access:FLOOR", "access:STEP", "access:LIFT_LOW", "access:LIFT_HIGH", "access:VNA", "access:A", "access:A_", "access:" + strings.Repeat("A", 40),
+				"hu:pallet", "hu:a", "hu:0-9", "hu:-", "equip:reach-truck", "equip:" + strings.Repeat("a", 40)},
+			bad: []string{"", "access", "access:", "hu:", "equip:", ":a", "pallet", "skill:pick", "Access:A", "ACCESS:A", "HU:pallet", "Equip:a",
+				// access takes upper-case classes only, as the vocabulary owner writes them
+				"access:lift-high", "access:lift-low", "access:floor", "access:step", "access:vna", "access:Floor", "access:a", "access:fLOOR", "access:LIFT-HIGH",
+				"access:A1", "access:_A", "access:A-B", "access:A.B", "access:A B", "access:LIFT__", "access:" + strings.Repeat("A", 41), "access:-", "access:0-9",
+				// hu and equip stay lower case
+				"hu:UPPER", "hu:Pallet", "hu:LIFT_HIGH", "hu:a_b", "equip:Reach-Truck", "equip:A", "equip:a_b", "equip:" + strings.Repeat("a", 41), "hu:" + strings.Repeat("a", 41),
+				"access :A", " access:A", "access:A ", "access:A\n", "access:A:B", "access::A", "access:A\xff", "access:\u00c9", "hu:a\xff", "hu:\u00e9"},
 		},
 	}
 }

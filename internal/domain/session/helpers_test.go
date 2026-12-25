@@ -48,7 +48,7 @@ func mustType(t fataler, def equipment.TypeDefinition) *equipment.Type {
 func truck(t fataler) *equipment.Type {
 	t.Helper()
 	return mustType(t, equipment.TypeDefinition{
-		Code: truckTyp, Name: "Reach truck", Class: equipment.ClassPoweredTruck, Capabilities: []shared.Capability{"access:lift-high", "hu:pallet"},
+		Code: truckTyp, Name: "Reach truck", Class: equipment.ClassPoweredTruck, Capabilities: []shared.Capability{"access:LIFT_HIGH", "hu:pallet"},
 		Limits: equipment.Limits{MaxLoadKg: 1600, Positions: 1}, Licence: reachQ, RequiresPreUseCheck: true,
 		Checklist: equipment.Checklist{TemplateID: "pre-use-reach", Version: 1},
 	})
