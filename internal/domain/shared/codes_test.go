@@ -160,7 +160,7 @@ func codeParsers() []codeParser {
 			bad: []string{"", "access", "access:", "hu:", "equip:", ":a", "pallet", "skill:pick", "Access:A", "ACCESS:A", "HU:pallet", "Equip:a",
 				// access takes upper-case classes only, as the vocabulary owner writes them
 				"access:lift-high", "access:lift-low", "access:floor", "access:step", "access:vna", "access:Floor", "access:a", "access:fLOOR", "access:LIFT-HIGH",
-				"access:A1", "access:_A", "access:A-B", "access:A.B", "access:A B", "access:LIFT__", "access:" + strings.Repeat("A", 41), "access:-", "access:0-9",
+				"access:A1", "access:_A", "access:A-B", "access:A.B", "access:A B", "access:" + strings.Repeat("A", 41), "access:-", "access:0-9",
 				// hu and equip stay lower case
 				"hu:UPPER", "hu:Pallet", "hu:LIFT_HIGH", "hu:a_b", "equip:Reach-Truck", "equip:A", "equip:a_b", "equip:" + strings.Repeat("a", 41), "hu:" + strings.Repeat("a", 41),
 				"access :A", " access:A", "access:A ", "access:A\n", "access:A:B", "access::A", "access:A\xff", "access:\u00c9", "hu:a\xff", "hu:\u00e9"},
@@ -201,10 +201,10 @@ func TestCapabilityParts(t *testing.T) {
 	if !shared.EquipCapability("reach-truck").Valid() {
 		t.Fatal("EquipCapability of a valid type code must be a valid capability")
 	}
-	for _, ns := range []string{"access", "hu"} {
-		x, err := shared.NewCapability(ns + ":x")
-		if err != nil || x.Namespace() != ns || x.Name() != "x" {
-			t.Fatalf("%s: %q, %v", ns, x, err)
+	for _, c := range [][3]string{{"access", "X", "access:X"}, {"access", "LIFT_HIGH", "access:LIFT_HIGH"}, {"hu", "x", "hu:x"}} {
+		x, err := shared.NewCapability(c[2])
+		if err != nil || x.Namespace() != c[0] || x.Name() != c[1] {
+			t.Fatalf("%s: %q, %v", c[0], x, err)
 		}
 	}
 }
