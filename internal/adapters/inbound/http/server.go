@@ -112,11 +112,12 @@ func NewRouter(s *Server) http.Handler {
 	if name == "" {
 		name = DefaultServiceName
 	}
+	r.Use(requestID)
 	r.Use(s.observe)
 	r.Use(apiHeaders)
-	r.Use(otelchi.Middleware(name, otelchi.WithChiRoutes(r), otelchi.WithFilter(func(r *http.Request) bool { return r.URL.Path != "/healthz" })))
+	r.Use(otelchi.Middleware(name, otelchi.WithChiRoutes(r), otelchi.WithFilter(func(r *http.Request) bool { return !isProbe(r) })))
 	duration := otelchimetric.NewServerRequestDuration(otelchimetric.NewBaseConfig(name))
-	r.Use(func(next http.Handler) http.Handler { return duration(next) })
+	r.Use(func(next http.Handler) http.Handler { return skipProbes(next, duration(next)) })
 	r.Use(s.requestLog)
 	r.Use(recoverPanic)
 	// A NUL (U+0000) in the path, the query or a body is a uniform client error, never a Postgres 22021 -> 500; it

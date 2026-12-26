@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/claudioed/equipment-management/internal/application/errdesc"
 	"github.com/claudioed/equipment-management/internal/application/views"
 )
 
@@ -66,7 +67,7 @@ func (s *SessionSweeper) logPass(ctx context.Context) {
 	out, err := s.Pass(ctx)
 	switch {
 	case err != nil && ctx.Err() == nil:
-		logger.WarnContext(ctx, "session sweep failed", "ended", out.Ended, "failed", out.Failed, "error", err.Error())
+		logger.WarnContext(ctx, "session sweep failed", "ended", out.Ended, "failed", out.Failed, "error", errdesc.Of(err))
 	case out.Ended > 0:
 		logger.InfoContext(ctx, "session sweep", "ended", out.Ended)
 	}

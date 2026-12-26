@@ -114,21 +114,36 @@ func TestAGarbageTraceparentStartsAFreshTrace(t *testing.T) {
 	}
 }
 
-// Probes fire every few seconds per pod: /healthz is neither traced nor logged. /readyz is both.
-func TestHealthzIsNeitherTracedNorLoggedButReadyzIs(t *testing.T) {
+// Probes fire every few seconds per pod: neither is traced nor logged.
+func TestProbesAreNeitherTracedNorLogged(t *testing.T) {
 	f, exporter, logs := traced(t)
 	f.get("/healthz")
+	f.get("/readyz")
 	if n := len(exporter.GetSpans()); n != 0 {
-		t.Errorf("/healthz exported %d spans", n)
+		t.Errorf("probes exported %d spans", n)
 	}
 	if n := len(logLines(t, logs)); n != 0 {
-		t.Errorf("/healthz wrote %d log lines", n)
+		t.Errorf("probes wrote %d log lines", n)
 	}
-	f.get("/readyz")
-	if n := len(exporter.GetSpans()); n != 1 {
-		t.Errorf("/readyz exported %d spans, want 1", n)
+}
+
+// The request id is logged; one that could forge or flood a log line is replaced, and a query value reaches no span.
+func TestTheRequestIDIsSanitisedAndAQueryValueStaysOutOfTheTrace(t *testing.T) {
+	f, exporter, logs := traced(t)
+	for _, id := range []string{"caller-1", "bad id <x>"} {
+		req := httptest.NewRequest(http.MethodGet, "/sites/S1/equipment-sessions?associate_id=SECRET-77", nil)
+		req.Header.Set("X-Request-Id", id)
+		f.h.ServeHTTP(httptest.NewRecorder(), req)
 	}
-	if n := len(logLines(t, logs)); n != 1 {
-		t.Errorf("/readyz wrote %d log lines, want 1", n)
+	lines := logLines(t, logs)
+	if len(lines) != 2 || lines[0]["request_id"] != "caller-1" || lines[1]["request_id"] == "bad id <x>" || lines[1]["request_id"] == "" {
+		t.Fatalf("log lines = %v", lines)
+	}
+	for _, s := range exporter.GetSpans() {
+		for _, a := range s.Attributes {
+			if strings.Contains(a.Value.String(), "SECRET-77") {
+				t.Errorf("span attribute %s quotes the query", a.Key)
+			}
+		}
 	}
 }

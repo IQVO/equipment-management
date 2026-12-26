@@ -204,6 +204,12 @@ type UnitOfWork interface {
 	Do(ctx context.Context, fn func(ctx context.Context) error) error
 }
 
+// BusinessMetrics counts what the floor did. outcome and reason come from fixed sets, never from a request's values.
+type BusinessMetrics interface {
+	SignOn(ctx context.Context, outcome, reason string)
+	Inspection(ctx context.Context, outcome, reason string)
+}
+
 // Clock is the service's notion of "now"; the domain never reads a clock.
 type Clock interface {
 	Now() time.Time

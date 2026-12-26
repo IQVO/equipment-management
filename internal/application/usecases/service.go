@@ -31,6 +31,7 @@ type Deps struct {
 	Clock       ports.Clock
 	Ids         ports.IDGenerator
 	Events      ports.EventSink
+	Metrics     ports.BusinessMetrics // nil counts nothing
 }
 
 // Service holds the use cases.
@@ -38,6 +39,25 @@ type Service struct{ d Deps }
 
 // NewService returns a Service over the ports.
 func NewService(d Deps) *Service { return &Service{d: d} }
+
+// Outcomes of the business counters.
+const (
+	outcomeAccepted  = "accepted"
+	outcomeUnchanged = "unchanged"
+	outcomePass      = "pass"
+	outcomeFail      = "fail"
+	outcomeRejected  = "rejected"
+	outcomeError     = "error"
+)
+
+// refusal is the outcome and reason of a command that answered err: the problem's slug for a refusal the use cases
+// know, else an error with no reason.
+func refusal(err error) (outcome, reason string) {
+	if p, ok := Describe(err); ok {
+		return outcomeRejected, p.Slug
+	}
+	return outcomeError, ""
+}
 
 // inUnit reads the clock once and runs fn inside one unit of work with that time.
 func (s *Service) inUnit(ctx context.Context, fn func(ctx context.Context, now time.Time) error) error {
