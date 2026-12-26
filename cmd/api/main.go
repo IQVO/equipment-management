@@ -43,6 +43,7 @@ import (
 
 	inboundhttp "github.com/claudioed/equipment-management/internal/adapters/inbound/http"
 	"github.com/claudioed/equipment-management/internal/adapters/outbound/telemetry"
+	"github.com/claudioed/equipment-management/internal/application/errdesc"
 )
 
 // drainTimeout bounds the HTTP server's graceful drain.
@@ -53,7 +54,7 @@ func main() { os.Exit(realMain()) }
 // realMain is main with a return code, so deferred cleanups run before the exit.
 func realMain() int {
 	if err := run(context.Background()); err != nil {
-		newLogger("info").Error("equipment-management api exited with error", "error", err)
+		newLogger("info").Error("equipment-management api exited with error", "error", errdesc.Of(err))
 		return 1
 	}
 	return 0
@@ -137,7 +138,7 @@ func startTelemetry(logger *slog.Logger, cfg config) (func(), error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := flush(ctx); err != nil {
-			logger.Warn("telemetry flush failed on exit", "error", err)
+			logger.Warn("telemetry flush failed on exit", "error", errdesc.Of(err))
 		}
 	}, nil
 }
