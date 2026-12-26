@@ -209,6 +209,68 @@ number) is a value, not an empty one.
 {{- end -}}
 
 {{/*
+Name of the read-only MCP server's Deployment and Service.
+*/}}
+{{- define "equipment-management.mcpFullname" -}}
+{{- printf "%s-mcp" (include "equipment-management.fullname" .) | trunc 63 | trimSuffix "-" }}
+{{- end }}
+
+{{/*
+The read-only MCP server (cmd/mcp, ADR 0014) is a second pod and shuts down on its own bounds, which ADD UP: the preStop sleep
+that lets the endpoint leave the Agent Router first (10 s, the Deployment's lifecycle), the HTTP drain (10 s, shutdownTimeout in
+cmd/mcp/main.go) and the telemetry flush (5 s) = 25 s. The grace period must be GREATER, or the pod is SIGKILLed mid-read.
+*/}}
+{{- define "equipment-management.mcpShutdownBoundSeconds" -}}25{{- end -}}
+
+{{/*
+mcp.* refusals, checked whatever mcp.enabled says for the extraEnv list (a value that would be a mistake the day it is switched
+on) and, when it is on, for the replica count and the grace period. mcp.extraEnv may not smuggle a mode or publisher switch in,
+redefine a variable the chart renders for the pod, or add a Kafka or outbox variable: the binary never dials Kafka.
+*/}}
+{{- define "equipment-management.requireMcp" -}}
+{{- $m := .Values.mcp -}}
+{{- if $m.enabled -}}
+{{- if lt (int $m.replicaCount) 1 -}}
+{{- fail (printf "mcp.replicaCount is %v — it must be at least 1 when mcp.enabled is true." $m.replicaCount) -}}
+{{- end -}}
+{{- $bound := include "equipment-management.mcpShutdownBoundSeconds" . | int -}}
+{{- if le (int $m.terminationGracePeriodSeconds) $bound -}}
+{{- fail (printf "mcp.terminationGracePeriodSeconds is %v — it must be greater than %v s: the 10 s preStop sleep + the 10 s HTTP drain + the 5 s telemetry flush. A shorter grace period SIGKILLs the pod mid-read." $m.terminationGracePeriodSeconds $bound) -}}
+{{- end -}}
+{{- end -}}
+{{- $owned := list "DATABASE_URL" "MIGRATIONS_DATABASE_URL" "MCP_ADDR" "LOG_LEVEL" "ENVIRONMENT" "SERVICE_VERSION" "OTEL_EXPORTER_OTLP_ENDPOINT" "OTEL_SERVICE_NAME" -}}
+{{- range $m.extraEnv -}}
+{{- $name := toString .name -}}
+{{- if or (eq $name "EVENT_PUBLISHER") (hasSuffix "_MODE" $name) -}}
+{{- fail (printf "mcp.extraEnv sets %s — equipment-management has no publisher or mode switch: it runs on real Postgres only." $name) -}}
+{{- end -}}
+{{- if or (hasPrefix "KAFKA_" $name) (hasPrefix "OUTBOX_" $name) -}}
+{{- fail (printf "mcp.extraEnv sets %s — the MCP server never dials Kafka and writes no outbox row." $name) -}}
+{{- end -}}
+{{- if has $name $owned -}}
+{{- fail (printf "mcp.extraEnv sets %s — the chart owns it: use the dedicated value (config.logLevel, mcp.httpAddr, database.*, environment, serviceVersion, otel.*) instead." $name) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The observability env of the MCP pod: as the api's, with the service name of its own (<otel.serviceName>-mcp) so the two
+Deployments never share one metric series.
+*/}}
+{{- define "equipment-management.mcpTelemetryEnv" -}}
+- name: ENVIRONMENT
+  value: {{ .Values.environment | quote }}
+- name: SERVICE_VERSION
+  value: {{ include "equipment-management.serviceVersion" . | quote }}
+{{- if .Values.otel.enabled }}
+- name: OTEL_EXPORTER_OTLP_ENDPOINT
+  value: {{ .Values.otel.endpoint | quote }}
+- name: OTEL_SERVICE_NAME
+  value: {{ printf "%s-mcp" .Values.otel.serviceName | quote }}
+{{- end }}
+{{- end -}}
+
+{{/*
 Every render-time requirement of the real runtime, in one include. The Deployment (always rendered) includes it.
 */}}
 {{- define "equipment-management.requireRealRuntime" -}}
@@ -216,6 +278,22 @@ Every render-time requirement of the real runtime, in one include. The Deploymen
 {{- include "equipment-management.requireKafka" . -}}
 {{- include "equipment-management.requireCleanExtraEnv" . -}}
 {{- include "equipment-management.requireGracePeriod" . -}}
+{{- include "equipment-management.requireMcp" . -}}
+{{- end -}}
+
+{{/*
+The parentRefs of a route (the list passed in), rendered under spec.parentRefs.
+*/}}
+{{- define "equipment-management.parentRefs" -}}
+{{- range . }}
+- name: {{ .name }}
+  {{- if .namespace }}
+  namespace: {{ .namespace }}
+  {{- end }}
+  {{- if .sectionName }}
+  sectionName: {{ .sectionName }}
+  {{- end }}
+{{- end }}
 {{- end -}}
 
 {{/*

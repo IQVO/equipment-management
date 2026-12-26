@@ -7,14 +7,19 @@ Service:   {{ include "equipment-management.fullname" . }} ({{ .Values.service.t
 
 {{- if .Values.gatewayApi.enabled }}
 REST goes through the gateway: Gateway API HTTPRoute enabled, routed through the parentRefs and hosts configured in
-gatewayApi.*. There is no MCP or A2A route: this service has none.
+gatewayApi.*. There is no A2A route: this service has no A2A agent.
 {{- else }}
 To reach it locally:
   kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "equipment-management.fullname" . }} 8080:{{ .Values.service.port }}
   curl http://localhost:8080/healthz
 {{- end }}
 
-One pod runs the REST API and, in the same process, the outbox relay (events leave through the transactional outbox), the purge
+{{- if .Values.mcp.enabled }}
+The read-only MCP server is on: Service {{ include "equipment-management.mcpFullname" . }} (port {{ .Values.mcp.service.port }}), a second pod that reads
+Postgres only (never Kafka). It is reached through the Agent Router, not Kong{{ if and .Values.gatewayApi.enabled .Values.mcp.route.enabled }}: HTTPRoute {{ .Values.mcp.route.path }}{{ else }} (mcp.route.enabled is off: no route is rendered){{ end }}.
+{{- end }}
+
+The api pod runs the REST API and, in the same process, the outbox relay (events leave through the transactional outbox), the purge
 loop and the session sweep. Postgres and Kafka are the only runtime ({{ .Values.kafka.brokers }}).
 
 BEFORE THE FIRST SYNC: the topic warehouse.equipment-management.events must exist. This chart and the service never create a
