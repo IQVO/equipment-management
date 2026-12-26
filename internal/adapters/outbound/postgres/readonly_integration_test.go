@@ -122,7 +122,8 @@ func TestAWriteThroughTheReadOnlyPoolFailsWithSQLState25006AndChangesNothing(t *
 	assertReadOnlyRefusal(t, "ProcessedEvents.Claim (queryFor Exec)", err)
 	assertReadOnlyRefusal(t, "IdempotencyStore.Save", postgres.NewIdempotencyStore(ro).Save(ctx, repository.IdempotencyRecord{
 		Key: "k-1", Fingerprint: "f", Status: 200, ContentType: "application/json", Body: []byte("{}"), CreatedAt: w.clock.Now()}))
-	_, err = reads.ChangeSitePolicy(ctx, usecases.ChangePolicyInput{Site: "WH2", InspectionValidityHours: 8, SessionMaxHours: 12})
+	// 6 hours, not the default 8: a change that equals the default writes nothing, so it would not reach the pool.
+	_, err = reads.ChangeSitePolicy(ctx, usecases.ChangePolicyInput{Site: "WH2", InspectionValidityHours: 6, SessionMaxHours: 12})
 	assertReadOnlyRefusal(t, "a unit of work (ChangeSitePolicy)", err)
 	_, err = reads.RegisterUnit(ctx, siteWH1, "RT-10", "reach-truck")
 	assertReadOnlyRefusal(t, "a unit of work (RegisterUnit)", err)
