@@ -1,0 +1,114 @@
+{{- if .Values.mcp.enabled }}
+{{- include "equipment-management.requireRealRuntime" . -}}
+# The read-only MCP server (cmd/mcp, ADR 0014): a SECOND pod, the same image, the binary /app/mcp. It reads Postgres through a
+# read-only pool and nothing else: no Kafka, no outbox, no relay, no sweep, so it gets none of the api's variables and mounts no
+# ConfigMap (the api ConfigMap carries the Kafka and outbox settings). The DSNs come from the same Secret as the api's.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "equipment-management.mcpFullname" . }}
+  labels:
+    {{- include "equipment-management.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mcp
+spec:
+  replicas: {{ .Values.mcp.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "equipment-management.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: mcp
+  template:
+    metadata:
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "equipment-management.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: mcp
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      # Greater than the MCP shutdown bound (preStop sleep + HTTP drain + telemetry flush); the render is refused otherwise
+      # (equipment-management.requireMcp in _helpers.tpl has the arithmetic).
+      terminationGracePeriodSeconds: {{ .Values.mcp.terminationGracePeriodSeconds }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "equipment-management.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: mcp
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          image: {{ include "equipment-management.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/app/mcp"]
+          # Endpoint-removal drain: the Agent Router drops a terminating pod only on its next config sync, seconds later, while
+          # cmd/mcp closes its listener at SIGTERM. Without this delay it keeps sending to a pod that is gone (a 502 on every
+          # roll). The kubelet-native sleep needs no shell. terminationGracePeriodSeconds stays above this sleep + the 10 s HTTP
+          # drain + the 5 s telemetry flush.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 10
+          ports:
+            - name: http
+              containerPort: {{ .Values.mcp.service.targetPort }}
+              protocol: TCP
+          # Exactly what cmd/mcp reads: MCP_ADDR, LOG_LEVEL, DATABASE_URL, MIGRATIONS_DATABASE_URL and the observability
+          # variables (tests/test_mcp_component.py derives the list from the Go sources).
+          env:
+            - name: MCP_ADDR
+              value: {{ .Values.mcp.httpAddr | quote }}
+            - name: LOG_LEVEL
+              value: {{ .Values.config.logLevel | quote }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "equipment-management.databaseSecretName" . }}
+                  key: {{ .Values.database.existingSecretKey }}
+            {{- if .Values.database.migrationsExistingSecretKey }}
+            # A direct (non-pooled) connection used only for the boot migrations. `optional: true`: a Secret without this key
+            # still starts the pod and the binary falls back to DATABASE_URL.
+            - name: MIGRATIONS_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "equipment-management.databaseSecretName" . }}
+                  key: {{ .Values.database.migrationsExistingSecretKey }}
+                  optional: true
+            {{- end }}
+            {{- include "equipment-management.mcpTelemetryEnv" . | nindent 12 }}
+            {{- range .Values.mcp.extraEnv }}
+            - {{ toYaml . | nindent 14 | trim }}
+            {{- end }}
+          # The binary has one probe path: /healthz (its pool dials Postgres lazily and a read answers an error while it is down).
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.mcp.resources | nindent 12 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

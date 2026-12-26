@@ -1,0 +1,20 @@
+# Used by `ct lint` (chart-testing) next to default-values.yaml: the read-only MCP server and its Agent Router route on. Dummy
+# values, no password; nothing here is ever dialled.
+database:
+  url: "postgres://u@example.invalid:5432/db"
+kafka:
+  brokers: "kafka.example.invalid:9092"
+gatewayApi:
+  enabled: true
+  parentRefs:
+    - name: warehouse-gateway
+      namespace: kong
+      sectionName: http
+mcp:
+  enabled: true
+  route:
+    enabled: true
+    parentRefs:
+      - name: agent-router
+        namespace: envoy-gateway-system
+        sectionName: http

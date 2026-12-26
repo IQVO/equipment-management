@@ -23,10 +23,13 @@ type querier interface {
 }
 
 // queryFor returns the transaction carried by ctx, or the pool when there is none: a repository used outside a
-// unit of work runs each statement on its own.
+// unit of work runs each statement on its own (in a READ ONLY transaction of its own on a NewReadOnlyPool pool).
 func queryFor(ctx context.Context, pool *pgxpool.Pool) querier {
 	if tx, ok := pgtx.From(ctx); ok {
 		return tx
+	}
+	if isReadOnly(pool) {
+		return readOnlyQuerier{pool: pool}
 	}
 	return pool
 }

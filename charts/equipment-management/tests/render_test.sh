@@ -111,14 +111,39 @@ if grep -qiE 'EVENT_PUBLISHER|_MODE|permissive|in-memory|CONSUMER_GROUP|LICENCE|
   fail "the render or NOTES.txt carries a mode or publisher switch, an in-memory mention, a consumer group or a licence-feed variable"
 fi
 if grep -qiE 'EVENT_PUBLISHER|_MODE|CONSUMER_GROUP|LICENCE' "$chart_dir/values.yaml"; then fail "values.yaml names a mode switch, a consumer group or a licence-feed variable"; fi
-for gone in mcp-deployment mcp-service mcp-route a2a-deployment a2a-service a2a-route agents-deployment relay-deployment projector-deployment \
+# changed because: the read-only MCP server is a second Deployment and Service behind mcp.enabled (default false, ADR 0014), so
+# mcp-deployment, mcp-service and mcp-route now exist; the rest of the list is unchanged (no a2a, no relay or projector pod).
+for gone in a2a-deployment a2a-service a2a-route agents-deployment relay-deployment projector-deployment \
   reports-deployment sweeps-cronjob analytics-secret ingress; do
-  [[ ! -e "$chart_dir/templates/$gone.yaml" ]] || fail "templates/$gone.yaml must not exist: this chart has one Deployment (api, relay and loops in process)"
+  [[ ! -e "$chart_dir/templates/$gone.yaml" ]] || fail "templates/$gone.yaml must not exist: this chart has the api Deployment (relay and loops in process) and the optional MCP one"
+done
+for want in mcp-deployment mcp-service mcp-route; do
+  [[ -e "$chart_dir/templates/$want.yaml" ]] || fail "templates/$want.yaml must exist: the read-only MCP server is a second pod behind mcp.enabled"
 done
 kinds="$(render | grep -E '^kind:' | sort | uniq -c | sed -E 's/^ +//' | tr '\n' ';')"
 [[ "$kinds" == "1 kind: ConfigMap;1 kind: Deployment;1 kind: Secret;1 kind: Service;1 kind: ServiceAccount;" ]] \
   || fail "the default render must be exactly one ConfigMap, Deployment, Secret, Service and ServiceAccount, got: $kinds"
 if grep -qE '^ +(command|args):' <<<"$api_deployment"; then fail "the Deployment runs the image ENTRYPOINT (./api): it must not set a command"; fi
+
+# --- the optional MCP server: the variables cmd/mcp reads are the ones its Deployment renders (shape: test_mcp_component.py) -----
+mcp_sources() { find "$repo_dir/cmd/mcp" -name '*.go' ! -name '*_test.go'; }
+# shellcheck disable=SC2046
+mcp_vars=($({ grep -ohE '(Getenv|getenv|LookupEnv)\("[A-Z][A-Z0-9_]*"\)' $(mcp_sources) | sed -E 's/.*\("//; s/"\)$//'; echo ENVIRONMENT; } | sort -u))
+(( ${#mcp_vars[@]} >= 7 )) || fail "found only ${#mcp_vars[@]} env names in cmd/mcp; the scan is looking in the wrong place"
+for must in DATABASE_URL MIGRATIONS_DATABASE_URL MCP_ADDR LOG_LEVEL OTEL_SERVICE_NAME; do
+  [[ " ${mcp_vars[*]} " == *" $must "* ]] || fail "the cmd/mcp env scan does not see $must"
+done
+mcp_deployment="$(render --set mcp.enabled=true --show-only templates/mcp-deployment.yaml)"
+for var in "${mcp_vars[@]}"; do
+  grep -qE "^//[[:space:]]+$var[[:space:]]" "$repo_dir/cmd/mcp/main.go" || fail "cmd/mcp reads $var but its package comment in main.go does not list it"
+  grep -q "name: $var\$" <<<"$mcp_deployment" || fail "cmd/mcp reads $var but the MCP Deployment does not render it"
+done
+if grep -qE 'name: (KAFKA_|OUTBOX_)' <<<"$mcp_deployment"; then fail "the MCP Deployment renders a Kafka or outbox variable: the binary never dials Kafka"; fi
+if grep -q 'envFrom:' <<<"$mcp_deployment"; then fail "the MCP Deployment must not mount the api ConfigMap"; fi
+grep -q 'command: \["/app/mcp"\]' <<<"$mcp_deployment" || fail "the MCP Deployment must run /app/mcp"
+[[ "$(env_value "$mcp_deployment" OTEL_SERVICE_NAME)" == "equipment-management-mcp" ]] || fail "OTEL_SERVICE_NAME of the MCP pod must be equipment-management-mcp"
+mcp_notes="$(render --set mcp.enabled=true --show-only templates/NOTES.txt 2>/dev/null || true)"
+[[ -z "$mcp_notes" ]] || grep -qiE 'mcp' <<<"$mcp_notes" || fail "NOTES.txt must name the MCP server when it is on"
 
 # --- observability --------------------------------------------------------------------------------------------------------
 [[ "$(env_value "$api_deployment" OTEL_SERVICE_NAME)" == "equipment-management" ]] || fail "OTEL_SERVICE_NAME must default to equipment-management"

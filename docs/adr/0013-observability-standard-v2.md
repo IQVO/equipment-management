@@ -19,8 +19,9 @@ and probes filled traces and metrics. The fleet standard v2 (base: order-managem
 - OTLP counters `equipment_management.session.signed_on` and `equipment_management.inspection.recorded`, labelled
   `outcome` and `reason` (a problem slug), sit behind the port `ports.BusinessMetrics`.
 
-This service has no Kafka consumer, outbound HTTP client, MCP server or A2A agent; the standard's rules for those do
-not apply yet.
+This service has no Kafka consumer, outbound HTTP client or A2A agent; the standard's rules for those do not apply
+yet. (When this ADR was written it had no MCP server either; ADR 0014 adds one, whose span per tool call and trace-aware
+logger are in `cmd/mcp` and the adapter.)
 
 ## Consequences
 
