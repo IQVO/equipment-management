@@ -16,3 +16,6 @@ const (
 	AnyUnitOfTypeSQL            = anyUnitOfType
 	ListLatestTemplatesSQL      = listLatestTemplates
 )
+
+// QuerierFor is the querier a repository uses for a statement outside a unit of work, for the read-only pool test.
+var QuerierFor = queryFor
