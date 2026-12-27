@@ -32,6 +32,7 @@ func mapError(ctx context.Context, err error) error {
 // oneLine replaces every control character (a line break the request put in its text) with a space, so a log line
 // stays one line whatever the sink does with it.
 func oneLine(s string) string {
+	s = strings.NewReplacer("\n", " ", "\r", " ").Replace(s)
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return ' '
