@@ -42,7 +42,7 @@ func (w *OutboxWriter) Append(ctx context.Context, evs ...ports.Event) error {
 	if tx, ok := pgtx.From(ctx); ok {
 		return insertMessages(ctx, tx, msgs)
 	}
-	tx, err := w.pool.Begin(ctx)
+	tx, err := begin(ctx, w.pool)
 	if err != nil {
 		return fmt.Errorf("outbox: begin: %w", err)
 	}

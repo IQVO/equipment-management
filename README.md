@@ -80,6 +80,25 @@ repo's config). It refuses write use cases, write and raw-SQL methods, alias
 and dot imports of guarded packages, and raw database drivers in the adapter
 and its `cmd/` root. See HARNESS.md, "Read-only agent surfaces".
 
+## Read-only MCP server (equipment-management)
+
+`cmd/mcp` is this service's MCP server: read-only, six L1 tools, Streamable HTTP on `:8090`, a second pod behind the chart value
+`mcp.enabled` (false by default). It is built into the same image as `/app/mcp`. The decision, the tool list, what is left out
+and why: [ADR 0014](docs/adr/0014-read-only-mcp-server.md); how to run and check it: the MCP section of
+[docs/operations/runbook.md](docs/operations/runbook.md).
+
+| tool | answers |
+|---|---|
+| `list_equipment_units` | the units of a site, optionally by status or type, paged |
+| `get_equipment_unit` | one unit: status, type, out-of-service reason, last pre-use pass and until when it covers a sign-on |
+| `list_active_equipment_sessions` | the sessions of a site that are active now, paged |
+| `get_equipment_session` | one session, active or ended |
+| `get_site_equipment_policy` | a site's switches and windows (the default when it stored none) |
+| `get_checklist_template` | one published version of a pre-use checklist |
+
+The registry (`internal/adapters/inbound/mcp/testdata/tool_registry.golden.json`) pins every schema; regenerate it with
+`go test ./internal/adapters/inbound/mcp -run TestToolRegistryGolden -update` and read the diff.
+
 ## Local development / quality gate
 
 `make check` runs the template's self-test (the same target new services

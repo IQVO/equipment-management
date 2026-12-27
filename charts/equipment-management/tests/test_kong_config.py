@@ -2,12 +2,13 @@
 """Assert this chart's gateway contract.
 
 Kong is the REST gateway of the fleet, and ALL Kong configuration (routes and plugins) belongs to the application's chart.
-This service has a REST surface only: no MCP server and no A2A agent exist, so the chart has no route to the Agent Router, and
-the floor client (a browser) reaches the API through Kong with its Idempotency-Key header, which the CORS plugin must allow.
+Kong serves this service's REST surface only. The read-only MCP server (default off, ADR 0014) is exposed by the Agent Router,
+never by Kong: its route is asserted in test_mcp_component.py, and with the defaults this chart has no route to the Agent Router.
+The floor client (a browser) reaches the API through Kong with its Idempotency-Key header, which the CORS plugin must allow.
 Assets are not served by Kong. This test fails if:
   * the defaults render any Kong object or any HTTPRoute (standalone installs must be unaffected),
   * the HTTPRoute is not annotated with exactly the plugins the chart renders, or names one it does not,
-  * the route attaches to anything but the parentRefs it is given, or a second route appears (an MCP or A2A route),
+  * the route attaches to anything but the parentRefs it is given, or a second route appears with the defaults (an MCP or A2A route),
   * an auth plugin is ever configured (forbidden fleet-wide),
   * the CORS plugin allows `*`, or does not allow Idempotency-Key and expose Idempotency-Replayed.
 

@@ -3,9 +3,9 @@
 
 Why this exists (fleet-wide): `app.kubernetes.io/name` and `instance` are identical on every pod a release creates. A
 Service that selects on those two alone selects ALL of them, and a request for the api can be answered by the wrong pod. This
-chart has one Deployment (the api; the outbox relay, the purge loop and the session sweep run inside it) and no other
-component, so the invariant is also what stops a later component (a read-only MCP server) from being added without its own
-component label: the Deployment selector and its pod labels carry `app.kubernetes.io/component`, and the Service pins it.
+chart has the api Deployment (the outbox relay, the purge loop and the session sweep run inside it) and, behind mcp.enabled
+(default off), the read-only MCP server's own Deployment. Every component carries its own `app.kubernetes.io/component` in the
+Deployment selector and its pod labels, and every Service pins it.
 
 Run: python3 charts/equipment-management/tests/test_service_selectors.py
 Needs: helm, PyYAML.
@@ -19,6 +19,7 @@ from pathlib import Path
 
 CHART_DIR = Path(__file__).resolve().parents[1]
 RELEASE = "equipment-management"
+MCP = f"{RELEASE}-mcp"
 
 # Dummy values, no password: the chart refuses to render without a database source and the Kafka brokers.
 REQUIRED = ["--set", "database.url=postgres://u@example.invalid:5432/db", "--set", "kafka.brokers=kafka.example.invalid:9092"]
@@ -29,6 +30,11 @@ ENABLE_EVERYTHING = REQUIRED + [
     "--set", "gatewayApi.parentRefs[0].namespace=kong",
     "--set", "gatewayApi.hosts[0].path=/api/equipment-management",
     "--set", "kongPlugins.cors.enabled=true",
+]
+MCP_ON = ["--set", "mcp.enabled=true"]
+MCP_ROUTE = MCP_ON + [
+    "--set", "mcp.route.enabled=true",
+    "--set", "mcp.route.parentRefs[0].name=agent-router", "--set", "mcp.route.parentRefs[0].namespace=envoy-gateway-system",
 ]
 
 
@@ -60,18 +66,22 @@ def matches(selector: dict, labels: dict) -> bool:
     return bool(selector) and all(labels.get(k) == v for k, v in selector.items())
 
 
-def check(docs: list[dict], failures: list[str], label: str) -> None:
+def check(docs: list[dict], failures: list[str], label: str, names: tuple[str, ...] = (RELEASE,)) -> None:
     services = {d["metadata"]["name"]: d for d in docs if d.get("kind") == "Service"}
     deployments = {d["metadata"]["name"]: d for d in docs if d.get("kind") == "Deployment"}
 
-    if list(deployments) != [RELEASE]:
-        failures.append(f"{label}: the chart must render exactly one Deployment named {RELEASE}, got {sorted(deployments)}")
-    if list(services) != [RELEASE]:
-        failures.append(f"{label}: the chart must render exactly one Service named {RELEASE}, got {sorted(services)}")
+    if sorted(deployments) != sorted(names):
+        failures.append(f"{label}: the chart must render exactly the Deployments {sorted(names)}, got {sorted(deployments)}")
+    if sorted(services) != sorted(names):
+        failures.append(f"{label}: the chart must render exactly the Services {sorted(names)}, got {sorted(services)}")
     for kind in ("CronJob", "Job", "StatefulSet", "DaemonSet"):
         found = [d["metadata"]["name"] for d in docs if d.get("kind") == kind]
         if found:
             failures.append(f"{label}: this chart has no {kind} (relay and loops run inside the api), got {found}")
+    if len(names) > 1:  # every component of a release has its own component label
+        comps = [d["spec"]["selector"]["matchLabels"].get("app.kubernetes.io/component") for d in deployments.values()]
+        if len(set(comps)) != len(comps):
+            failures.append(f"{label}: two Deployments share a component label: {comps}")
 
     # Every Deployment's own selector must pin a component too, and be satisfied by its pod labels.
     for name, dep in deployments.items():
@@ -111,6 +121,8 @@ def check_refusals(failures: list[str]) -> None:
         ("with EVENT_PUBLISHER through extraEnv", REQUIRED + ["--set", "extraEnv[0].name=EVENT_PUBLISHER", "--set", "extraEnv[0].value=x"], "EVENT_PUBLISHER"),
         ("with a *_MODE through extraEnv", REQUIRED + ["--set", "extraEnv[0].name=DEMAND_MODE", "--set", "extraEnv[0].value=x"], "_MODE"),
         ("with a grace period under the shutdown bound", REQUIRED + ["--set", "terminationGracePeriodSeconds=55"], "terminationGracePeriodSeconds"),
+        ("with mcp on and no database source", ["--set", "kafka.brokers=k:9092", "--set", "mcp.enabled=true"], "database.url or database.existingSecret"),
+        ("with a grace period under the MCP shutdown bound", REQUIRED + MCP_ON + ["--set", "mcp.terminationGracePeriodSeconds=25"], "mcp.terminationGracePeriodSeconds"),
     ]
     for label, args, needle in cases:
         result = helm_template(args)
@@ -123,6 +135,9 @@ def main() -> int:
     defaults = render(REQUIRED)
     check(defaults, failures, "default values")
     check(render(ENABLE_EVERYTHING), failures, "every optional part on")
+    # The MCP server is a second pod: its Service selects only it, the api Service still selects only the api.
+    check(render(REQUIRED + MCP_ON), failures, "mcp on", (RELEASE, MCP))
+    check(render(ENABLE_EVERYTHING + MCP_ROUTE), failures, "every optional part and the MCP server and its route on", (RELEASE, MCP))
     stray = [d["kind"] for d in defaults if d.get("kind") in {"HorizontalPodAutoscaler", "HTTPRoute", "KongPlugin", "Ingress"}]
     if stray:
         failures.append(f"optional parts rendered with default values: {stray}")
@@ -132,10 +147,10 @@ def main() -> int:
         for f in failures:
             print(f"FAIL: {f}")
         return 1
-    print("PASS: the api Service selects exactly one Deployment (default values and every optional part on); the chart has one "
-          "Deployment and no other workload; the HPA and the route are off by default; the chart refuses to render without a "
-          "database source or brokers, with kafka switched off, with a mode or publisher switch through extraEnv, or with a "
-          "grace period under the shutdown bound")
+    print("PASS: every Service selects exactly one Deployment (default values, every optional part on, and the MCP server on); the "
+          "chart has the api Deployment and, only behind mcp.enabled, the MCP one, and no other workload; the HPA, the routes and the MCP "
+          "server are off by default; the chart refuses to render without a database source or brokers, with kafka switched off, with "
+          "a mode or publisher switch through extraEnv, or with a grace period under a shutdown bound")
     return 0
 
 

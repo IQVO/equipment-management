@@ -1,8 +1,9 @@
 # Default values for equipment-management.
 #
-# One image, one binary: /app/api (the image ENTRYPOINT) serves the REST API and runs, in the same process, the
-# transactional-outbox relay, the purge loop (idempotency answers and published outbox rows) and the session sweep. There
-# is exactly one Deployment: no relay Deployment, no CronJob, no consumer, no MCP server and no A2A agent.
+# One image, two binaries: /app/api (the image ENTRYPOINT) serves the REST API and runs, in the same process, the
+# transactional-outbox relay, the purge loop (idempotency answers and published outbox rows) and the session sweep, in the one
+# Deployment this chart always renders. The read-only MCP server (/app/mcp) is a SECOND Deployment, off by default (`mcp`,
+# below). No relay Deployment, no CronJob, no consumer and no A2A agent.
 #
 # The chart is rendered and tested locally; nothing here is applied to a cluster by this repository. warehouse-infra
 # supplies the image, the resources, the database Secret and the platform values (brokers, gateway, collector).
@@ -52,9 +53,9 @@ service:
   port: 80
   targetPort: 8080
 
-# REST goes through Kong (the fleet's REST gateway). This service has no MCP server and no A2A agent, so the chart has no
-# route to the Agent Router, and assets are not served by Kong. Additive and off by default; warehouse-infra turns it on and
-# supplies the Gateway parentRefs (helm-values/_platform.yaml) and the path.
+# REST goes through Kong (the fleet's REST gateway); assets are not served by Kong. MCP goes through the Agent Router, never Kong
+# (`mcp.route`, below). Additive and off by default; warehouse-infra turns it on and supplies the Gateway parentRefs
+# (helm-values/_platform.yaml) and the path.
 gatewayApi:
   enabled: false
   parentRefs:
@@ -87,6 +88,45 @@ resources:
   requests:
     cpu: 100m
     memory: 128Mi
+
+# The read-only MCP server (cmd/mcp, docs/adr/0014-read-only-mcp-server.md): a SECOND pod running /app/mcp from the same image. It
+# reads Postgres through a read-only pool (every transaction BEGIN READ ONLY) and nothing else: it gets no Kafka or outbox
+# variable and mounts no ConfigMap. Six tools (every one L1), one resource, one prompt, Streamable HTTP, no auth. OFF by default:
+# it costs one pod, and the cluster has little room (warehouse-infra turns it on when there is). Reads the same database
+# Secret as the api (database.*) and the same log level, environment and telemetry settings (config.logLevel, environment, otel.*).
+mcp:
+  enabled: false
+  replicaCount: 1
+  httpAddr: ":8090"                     # MCP_ADDR; keep service.targetPort in step
+  service:
+    type: ClusterIP
+    port: 8090
+    targetPort: 8090
+  # The route to the Agent Router (Envoy Gateway), NOT Kong: rendered only when gatewayApi.enabled, mcp.enabled and
+  # mcp.route.enabled are all true. warehouse-infra supplies parentRefs from helm-values/_platform.yaml; there is NO fallback to
+  # gatewayApi.parentRefs (that is the Kong Gateway) and the chart refuses to render the route without its own.
+  route:
+    enabled: false
+    path: "/api/mcp/equipment-management"   # rewritten to /mcp, the endpoint cmd/mcp serves
+    # "0s" disables Envoy's 15 s route timeout, which would cut Streamable HTTP responses that stream.
+    timeouts:
+      request: "0s"
+    parentRefs: []
+  # Room for the shutdown of cmd/mcp, which is SEQUENTIAL: the 10 s preStop sleep (the endpoint leaves the Agent Router first) +
+  # the 10 s HTTP drain (shutdownTimeout in cmd/mcp/main.go) + the 5 s telemetry flush = 25 s. The chart refuses a value that is
+  # not GREATER. The api's grace period (terminationGracePeriodSeconds, below) does not apply: the MCP pod has no relay or loop.
+  terminationGracePeriodSeconds: 40
+  # Extra env vars for the pod; the chart refuses a variable it renders itself, a Kafka or outbox variable and any mode-switch name.
+  extraEnv: []
+  # A read-only agent idles at a few millicores and a few tens of MiB (the sibling servers request 25m and 32Mi). Not measured for
+  # this service: measure before trusting it.
+  resources:
+    limits:
+      cpu: 250m
+      memory: 128Mi
+    requests:
+      cpu: 25m
+      memory: 32Mi
 
 # HorizontalPodAutoscaler (autoscaling/v2), off by default so nothing changes the replica count silently. When on, the
 # Deployment omits replicas and the HPA owns them. The service is correct with two pods (every pod would run the relay, the
@@ -144,7 +184,7 @@ kafka:
 # deployment.environment.name on every span, metric and log (ENVIRONMENT). Set per cluster (local / staging / production).
 environment: "local"
 
-# service.version (SERVICE_VERSION). Empty = image.tag, then the chart appVersion.
+# service.version (SERVICE_VERSION). Empty = image.tag, then the chart appVersion. The MCP pod reads the same value.
 serviceVersion: ""
 
 # OpenTelemetry traces and metrics over OTLP/gRPC to a Collector. Export never blocks: a Collector that is down costs
@@ -183,7 +223,7 @@ readinessProbe:
   initialDelaySeconds: 3
   periodSeconds: 5
 
-# Room for the graceful shutdown of cmd/api, which is SEQUENTIAL. The chart refuses a value that is not GREATER than
+# Room for the graceful shutdown of cmd/api (the api pod; the MCP pod has mcp.terminationGracePeriodSeconds), which is SEQUENTIAL. The chart refuses a value that is not GREATER than
 #
 #   config.shutdownDrainDelay   wait after /readyz flips (default 5 s, at most 5 m)
 #   + 10 s   the HTTP drain (drainTimeout in cmd/api/main.go)

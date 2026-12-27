@@ -6,8 +6,8 @@ subdomain at the WMS tier and answers one question: which operator-handled equip
 aids, devices) exists, is each unit fit to use, and who is using it. It does NOT own the capability vocabulary
 (process-path-management), who holds a licence (workforce-scheduling), whether a station may lease a task
 (fulfillment-execution), robots (amr-fleet-control) or the automated equipment of the warehouse control layer.
-Richest aggregate: `Unit` (package `equipment`). Binaries: the API (cmd/api) now, a read-only MCP server last
-(ADR 0001).
+Richest aggregate: `Unit` (package `equipment`). Binaries: the API (cmd/api) and, off by default, a read-only MCP server (cmd/mcp, ADR 0014; chart
+`mcp.enabled`).
 
 ## Hard rules (each one cost an incident or is fitness-tested)
 
@@ -23,7 +23,7 @@ Richest aggregate: `Unit` (package `equipment`). Binaries: the API (cmd/api) now
    (`.claude/rules/fleet/agent-authority.md`).
 4. **No outbound calls to sibling contexts without an ADR.** Cross-context data arrives as events kept in
    local copies (`.claude/rules/fleet/context-boundaries.md`).
-5. **An ADR comes first** for a new cross-context contract or any auth. Repo-specific rules (ADR 0001 to 0011):
+5. **An ADR comes first** for a new cross-context contract or any auth. Repo-specific rules (ADR 0001 to 0014):
    associates are opaque ids, no names, contact data, free text or photos, reasons are codes; every type
    grants `equip:<type code>` and no other type's `equip:` capability; `out_of_service` exists exactly while a
    unit is OUT_OF_SERVICE; every unit event carries the unit's version and its status AFTER the command.
@@ -42,6 +42,11 @@ Richest aggregate: `Unit` (package `equipment`). Binaries: the API (cmd/api) now
    shipped migration is never edited (ADR 0008). Every POST and PUT needs an `Idempotency-Key` and every
    problem slug declares its replay class in `apis/openapi.yaml` (ADR 0009). Every event of one command carries
    the unit's version after the command; consumers keep the highest `version` per `unit_id` (ADR 0011).
+   Capabilities are `access:<CLASS>` with one upper-case class from the vocabulary owner, and `hu:` or `equip:` in
+   lower case; the event spec carries no capability pattern, the producer enforces the grammar (ADR 0012).
+   **The MCP server is read-only (ADR 0014).** It reaches the database only through `postgres.NewReadOnlyPool` and
+   the use cases only through `usecases.Reader`; a write tool needs a new ADR and authority L3 or above
+   (`TestAgentSurfacesAreReadOnly`, `TestMCPAdapterDependencyRule`).
 6. **Events: CloudEvents 1.0 is MANDATORY** on every Kafka message produced or consumed (structured mode,
    no flat envelope, no dual-write, no dual-read, no envelope toggle; `TestNoEventEnvelopeToggleOrFlatEnvelope`).
    Build and decode ONLY through the generated CloudEvents helper package (from
@@ -73,6 +78,8 @@ bash charts/equipment-management/tests/render_test.sh   # chart render assertion
 make contract     # Schemathesis over apis/openapi.yaml (needs DATABASE_URL and st)
 make api-lint     # spectral over apis/openapi.yaml and apis/asyncapi.yaml
 ```
+
+`cmd/mcp` listens on `:8090`; the MCP route belongs to the Agent Router, never Kong.
 
 The API serves the REST surface for equipment types and units, checklist templates, inspections, sessions and site policy (`apis/openapi.yaml`, `docs/adr/0009-rest-surface.md`, `docs/adr/0010-rest-surface-checklists-inspections-sessions-policy.md`) over Postgres and runs the session sweep every `SESSION_SWEEP_INTERVAL`: `DATABASE_URL` is required (no in-memory mode), the variables are listed in `cmd/api/main.go`. It publishes the six events of `apis/asyncapi.yaml` through the outbox relay (`KAFKA_BROKERS` is required; `docs/adr/0011-cloudevents-events-and-outbox.md`).
 

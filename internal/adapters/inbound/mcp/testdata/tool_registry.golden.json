@@ -1,0 +1,633 @@
+[
+  {
+    "_meta": {
+      "com.warehouse/authority": "L1"
+    },
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Read one published version of a pre-use checklist template: its title and its items in the author's order, each with its code, wording, whether it is required and whether it may be answered not applicable. A published version never changes. Read-only; an unpublished version fails with not-found, a malformed template id with invalid-template, a version below 1 with invalid-query.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "template_id": {
+          "description": "the checklist template id, e.g. pre-use",
+          "type": "string"
+        },
+        "version": {
+          "description": "the published version, 1 or more",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "template_id",
+        "version"
+      ],
+      "type": "object"
+    },
+    "name": "get_checklist_template",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "description": "in the author's order",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "allow_not_applicable": {
+                "type": "boolean"
+              },
+              "item_code": {
+                "type": "string"
+              },
+              "required": {
+                "type": "boolean"
+              },
+              "text": {
+                "description": "the wording the checklist's author wrote",
+                "type": "string"
+              }
+            },
+            "required": [
+              "item_code",
+              "text",
+              "required",
+              "allow_not_applicable"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "published_at": {
+          "type": "string"
+        },
+        "template_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "template_id",
+        "version",
+        "title",
+        "items",
+        "published_at"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "_meta": {
+      "com.warehouse/authority": "L1"
+    },
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Read one equipment session by its id, active or ended: the unit, the associate and the station by opaque id, the capabilities it grants, the limits it carries, when it started and, once ended, when and why (OPERATOR, SUPERVISOR, SESSION_EXPIRED, LICENCE_REVOKED, LICENCE_EXPIRED, UNIT_OUT_OF_SERVICE). Read-only; an unknown or malformed id fails with not-found.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "description": "the session id (a UUID), as list_active_equipment_sessions returns it",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "name": "get_equipment_session",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "associate_id": {
+          "description": "the opaque id of the associate; never a name",
+          "type": "string"
+        },
+        "capabilities": {
+          "description": "the grants the session holds, sorted",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "ended_at": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "ended_reason": {
+          "description": "OPERATOR, SUPERVISOR, SESSION_EXPIRED, LICENCE_REVOKED, LICENCE_EXPIRED or UNIT_OUT_OF_SERVICE",
+          "type": "string"
+        },
+        "limits": {
+          "additionalProperties": false,
+          "description": "the type's limits at sign-on; absent when it set none",
+          "properties": {
+            "max_load_kg": {
+              "type": "integer"
+            },
+            "positions": {
+              "type": "integer"
+            }
+          },
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "site": {
+          "type": "string"
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "station_id": {
+          "description": "the opaque id of the station the sign-on named, when it named one",
+          "type": "string"
+        },
+        "status": {
+          "description": "ACTIVE or ENDED",
+          "type": "string"
+        },
+        "type_code": {
+          "type": "string"
+        },
+        "unit_code": {
+          "type": "string"
+        },
+        "unit_id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "session_id",
+        "unit_id",
+        "site",
+        "unit_code",
+        "type_code",
+        "associate_id",
+        "capabilities",
+        "status",
+        "started_at",
+        "version"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "_meta": {
+      "com.warehouse/authority": "L1"
+    },
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Read one equipment unit by its site and unit code: its type, status, the out-of-service reason (FAILED_INSPECTION, DEFECT_REPORTED, REPAIR, DAMAGE, MAINTENANCE, OTHER) and since when while it is out of service, the last pre-use pass and the instant that pass stops covering a sign-on (inspection due). Read-only; an unknown unit fails with not-found, a malformed site or unit code with invalid-unit.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "site": {
+          "description": "the site code, e.g. WH1",
+          "type": "string"
+        },
+        "unit_code": {
+          "description": "the unit code within the site, e.g. RT-01",
+          "type": "string"
+        }
+      },
+      "required": [
+        "site",
+        "unit_code"
+      ],
+      "type": "object"
+    },
+    "name": "get_equipment_unit",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "inspection_valid_until": {
+          "description": "until when that pass covers a sign-on (the pass plus the site's inspection validity); absent without a pass",
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "last_pass_at": {
+          "description": "when the unit last passed a pre-use inspection; absent without a pass",
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "out_of_service": {
+          "additionalProperties": false,
+          "description": "present exactly while the unit is OUT_OF_SERVICE",
+          "properties": {
+            "reason": {
+              "description": "why the unit is out of service: FAILED_INSPECTION, DEFECT_REPORTED, REPAIR, DAMAGE, MAINTENANCE or OTHER",
+              "type": "string"
+            },
+            "since": {
+              "description": "since when",
+              "type": "string"
+            }
+          },
+          "required": [
+            "reason",
+            "since"
+          ],
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "site": {
+          "type": "string"
+        },
+        "status": {
+          "description": "AVAILABLE, IN_USE, AWAITING_INSPECTION, OUT_OF_SERVICE or CHARGING",
+          "type": "string"
+        },
+        "type_code": {
+          "type": "string"
+        },
+        "unit_code": {
+          "type": "string"
+        },
+        "unit_id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "unit_id",
+        "site",
+        "unit_code",
+        "type_code",
+        "status",
+        "version"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "_meta": {
+      "com.warehouse/authority": "L1"
+    },
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Read the policy of a site: whether it checks licences (licence_check), whether a pre-use inspection gates a sign-on (pre_use_gate), for how many hours a pass covers a sign-on and the cap of a session in hours. A site that stored no policy answers the defaults (both switches off, 8 hours, 12 hours) at version 0. Read-only; a malformed site fails with invalid-unit.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "site": {
+          "description": "the site code, e.g. WH1",
+          "type": "string"
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "type": "object"
+    },
+    "name": "get_site_equipment_policy",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "inspection_validity_hours": {
+          "type": "integer"
+        },
+        "licence_check": {
+          "type": "boolean"
+        },
+        "pre_use_gate": {
+          "type": "boolean"
+        },
+        "session_max_hours": {
+          "type": "integer"
+        },
+        "site": {
+          "type": "string"
+        },
+        "version": {
+          "description": "0 is the default of a site that stored no policy",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "site",
+        "licence_check",
+        "pre_use_gate",
+        "inspection_validity_hours",
+        "session_max_hours",
+        "version"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "_meta": {
+      "com.warehouse/authority": "L1"
+    },
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List the sessions of a site that are ACTIVE now (an associate signed on to a unit), newest first, a page at a time: the unit, the associate and the station by opaque id, the grants and limits the session holds and when it started. Read-only; a site with no active session answers an empty list; a malformed cursor fails with invalid-query.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "description": "optional: the next_cursor of the previous page",
+          "type": "string"
+        },
+        "limit": {
+          "description": "optional page size, 1 to 500 (default 100)",
+          "type": "integer"
+        },
+        "site": {
+          "description": "the site code, e.g. WH1",
+          "type": "string"
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "type": "object"
+    },
+    "name": "list_active_equipment_sessions",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "associate_id": {
+                "description": "the opaque id of the associate; never a name",
+                "type": "string"
+              },
+              "capabilities": {
+                "description": "the grants the session holds, sorted",
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "ended_at": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "ended_reason": {
+                "description": "OPERATOR, SUPERVISOR, SESSION_EXPIRED, LICENCE_REVOKED, LICENCE_EXPIRED or UNIT_OUT_OF_SERVICE",
+                "type": "string"
+              },
+              "limits": {
+                "additionalProperties": false,
+                "description": "the type's limits at sign-on; absent when it set none",
+                "properties": {
+                  "max_load_kg": {
+                    "type": "integer"
+                  },
+                  "positions": {
+                    "type": "integer"
+                  }
+                },
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
+              "session_id": {
+                "type": "string"
+              },
+              "site": {
+                "type": "string"
+              },
+              "started_at": {
+                "type": "string"
+              },
+              "station_id": {
+                "description": "the opaque id of the station the sign-on named, when it named one",
+                "type": "string"
+              },
+              "status": {
+                "description": "ACTIVE or ENDED",
+                "type": "string"
+              },
+              "type_code": {
+                "type": "string"
+              },
+              "unit_code": {
+                "type": "string"
+              },
+              "unit_id": {
+                "type": "string"
+              },
+              "version": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "session_id",
+              "unit_id",
+              "site",
+              "unit_code",
+              "type_code",
+              "associate_id",
+              "capabilities",
+              "status",
+              "started_at",
+              "version"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "next_cursor": {
+          "description": "pass as cursor to read the next page; absent on the last page",
+          "type": "string"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "_meta": {
+      "com.warehouse/authority": "L1"
+    },
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List the equipment units of a site by unit code, a page at a time: each with its type, its status (AVAILABLE, IN_USE, AWAITING_INSPECTION, OUT_OF_SERVICE, CHARGING), the out-of-service reason and since when, and the last pre-use pass with the instant it stops covering a sign-on. Optionally only one status or one type. Read-only; a site is not registered here, so a site with no units answers an empty list; a malformed filter or cursor fails with invalid-query.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "description": "optional: the next_cursor of the previous page",
+          "type": "string"
+        },
+        "limit": {
+          "description": "optional page size, 1 to 500 (default 100)",
+          "type": "integer"
+        },
+        "site": {
+          "description": "the site code, e.g. WH1",
+          "type": "string"
+        },
+        "status": {
+          "description": "optional filter: one unit status (AVAILABLE, IN_USE, AWAITING_INSPECTION, OUT_OF_SERVICE or CHARGING); left out lists every status",
+          "enum": [
+            "AVAILABLE",
+            "IN_USE",
+            "AWAITING_INSPECTION",
+            "OUT_OF_SERVICE",
+            "CHARGING"
+          ],
+          "type": "string"
+        },
+        "type_code": {
+          "description": "optional filter: the equipment type code, e.g. reach-truck",
+          "type": "string"
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "type": "object"
+    },
+    "name": "list_equipment_units",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "inspection_valid_until": {
+                "description": "until when that pass covers a sign-on (the pass plus the site's inspection validity); absent without a pass",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "last_pass_at": {
+                "description": "when the unit last passed a pre-use inspection; absent without a pass",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "out_of_service": {
+                "additionalProperties": false,
+                "description": "present exactly while the unit is OUT_OF_SERVICE",
+                "properties": {
+                  "reason": {
+                    "description": "why the unit is out of service: FAILED_INSPECTION, DEFECT_REPORTED, REPAIR, DAMAGE, MAINTENANCE or OTHER",
+                    "type": "string"
+                  },
+                  "since": {
+                    "description": "since when",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason",
+                  "since"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
+              "site": {
+                "type": "string"
+              },
+              "status": {
+                "description": "AVAILABLE, IN_USE, AWAITING_INSPECTION, OUT_OF_SERVICE or CHARGING",
+                "type": "string"
+              },
+              "type_code": {
+                "type": "string"
+              },
+              "unit_code": {
+                "type": "string"
+              },
+              "unit_id": {
+                "type": "string"
+              },
+              "version": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "unit_id",
+              "site",
+              "unit_code",
+              "type_code",
+              "status",
+              "version"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "next_cursor": {
+          "description": "pass as cursor to read the next page; absent on the last page",
+          "type": "string"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    }
+  }
+]

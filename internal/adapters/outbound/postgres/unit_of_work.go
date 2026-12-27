@@ -32,7 +32,7 @@ func (u *UnitOfWork) Do(ctx context.Context, fn func(ctx context.Context) error)
 	if _, ok := pgtx.From(ctx); ok {
 		return fn(ctx)
 	}
-	tx, err := u.pool.Begin(ctx)
+	tx, err := begin(ctx, u.pool)
 	if err != nil {
 		return fmt.Errorf("begin unit of work: %w", err)
 	}

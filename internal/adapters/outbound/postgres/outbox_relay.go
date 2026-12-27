@@ -190,7 +190,7 @@ const claimSQL = `
 // boundary: a row whose send began is marked.
 func (r *OutboxRelay) RelayOnce(ctx context.Context) (int, error) {
 	work := context.WithoutCancel(ctx)
-	tx, err := r.pool.Begin(work)
+	tx, err := begin(work, r.pool)
 	if err != nil {
 		return 0, fmt.Errorf("outbox relay: begin: %w", err)
 	}
